@@ -56,7 +56,7 @@ function notify(msg,alert=false){
  if(sheet.open&&alert&&$('#err')){$('#err').textContent=msg;return}
  clearTimeout(flashTimer);let el=$('#toast');el.innerHTML=icon(alert?'CircleAlert':'CircleCheck',18)+esc(msg);el.classList.add('show');flashTimer=setTimeout(()=>el.classList.remove('show'),2850)
 }
-function close(){if(writing&&session!=='saved')return;sheet.oninput=null;if(sheet.open)sheet.close();sheet.innerHTML='';sheet.className='';document.body.classList.remove('locked');draft=null;session='';editingPhoto=null}
+function close(){if(writing&&session!=='saved')return;sheet.oninput=null;if(sheet.open){sheet.close();endDialog()}formChanged=false;sheet.innerHTML='';sheet.className='';document.body.classList.remove('locked');draft=null;session='';editingPhoto=null}
 const tabinfo=[['ChartPie','预算','装修预算'],['HandCoins','省钱','省钱清单'],['Images','设计图','设计图'],['History','记录','修改记录']]
 function tabs(){return tabinfo.map(([k,a,b],i)=>act('tab:'+i,icon(k,21)+`<span class="desk">${b}</span><span class="mob">${a}</span>`,i===tab?'chosen':'' )).join('')}
 function logo(){return `<svg class="logo" width="34" height="34" viewBox="0 0 36 36" fill="none" aria-hidden="true"><rect width="36" height="36" rx="11" fill="#165948"/><path d="M7.8 27V13.5L18 6.9l10.2 6.6V27h-6.5V16.3h-7.4V27z" stroke="#fff" stroke-linejoin="round" stroke-width="2.1"/><path d="M18 27v-6" stroke="#efc58a" stroke-width="2.05" stroke-linecap="round"/></svg>`}
@@ -106,17 +106,12 @@ function savings(s){
  ${['自己做与网购','确认已包含再勾选','按新报价比价'].map((n,i)=>`<h3 class="rowtitle">${n}</h3>${s.offers.slice([0,3,7][i],[3,7,16][i]).map(map).join('')}`).join('')}
  <p class="foothelp">每一项都可以改价。已选的新报价高于原价时，仍按较低的报价计算。</p></section>`
 }
-function records(){
- return `<section class="paper mainpaper"><div class="sectop"><h1>修改记录</h1>${act('backup',icon('Download',17)+'备份','add')}</div>
- <p class="muted note">最多保留 20 次共同修改，可从最新一条开始撤销。重置预算或设计图后也能在这里恢复。</p>
- ${changes.length?changes.map((c,i)=>`<div class="record"><div><b>${esc(c.title)}</b><small>${new Date(c.at).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})} · ${cash(c.from)} → ${cash(c.to)}</small></div>${signed(round(c.to-c.from,2))}${i===0?act('undo',icon('Undo2',15)+'撤销','add'):''}</div>`).join(''):`<div class="empty">${icon('History',32)}<b>还没有修改记录</b><span>下一次保存预算或图片后，改动会显示在这里。</span>${act('tab:0','查看预算','add')}</div>`}</section>`
-}
 function render(){
  if(!opened)return
  const s=rec(data),isDetail=tab===0&&detail&&mobile.matches
  const left=`<aside>${summary(s)}${tab===0?categories(s):overviewMini(s)}</aside>`
  const right=tab===0?detailView(s):tab===1?savings(s):tab===2?gallery():records()
- root.innerHTML=(isDetail?'':header())+`<main class="view${tab} ${isDetail?'sub':''}">${tab!==2?left:''}<div class="right">${right}</div></main>`+(isDetail?'':`<nav class="bottom">${tabs()}</nav>`)
+ root.innerHTML=(isDetail?'':header())+'<section id="syncbar" aria-live="polite" hidden></section>'+`<main class="view${tab} ${isDetail?'sub':''}">${tab!==2?left:''}<div class="right">${right}</div></main>`+(isDetail?'':`<nav class="bottom">${tabs()}</nav>`)
  mount(root);cloudStatus()
 }
 function overviewMini(s){
@@ -125,6 +120,7 @@ function overviewMini(s){
 
 function media(n){let m=originals.find(k=>k.id===n);return photoCache.get(n)||m}
 function dialog(markup,mode=''){
+ dialogHistory(mode);formChanged=false
  sheet.oninput=null; sheet.className=mode;sheet.innerHTML=markup
  if(!sheet.open)sheet.showModal()
  sheet.scrollTop=0;document.body.classList.add('locked');mount(sheet)
@@ -199,25 +195,93 @@ function revert(){
  wrap(viewer>48?'移除这张图？':'恢复初始设计图？',`<p>共享的「${esc(media(viewer).name)}」${viewer>48?'将从图库移除。':'会换回初始版本。'}</p>`,okbar('确认','revertok'))
 }
 
+// Keep the complete invitation unchanged. Browser history holds only UI routes,
+// never amounts, user text, photos or pending form fields.
+let restoring=false,actionRoute='',dismissing=false,formChanged=false
+function viewState(overlay=null){
+ return {reno:1,tab,active,detail,room:rooms.indexOf(room),y:window.scrollY,
+         x:$('.filters')?.scrollLeft||0,overlay}
+}
+function updateView(overlay=null){
+ history.replaceState(viewState(overlay),'')
+}
+function rememberView(){
+ if(!restoring&&opened&&!sheet.open)updateView()
+}
+function visit(replace=false){
+ if(restoring)return
+ if(replace)updateView()
+ else history.pushState(viewState(),'')
+}
+function dialogHistory(mode){
+ if(restoring||!opened)return
+ const safe=/^(?:rate|reserve|item:[ib]\d+|add|deal:\d+|backup|reset|undo|search|compareVersions)$/
+ const overlay=mode==='viewer'?'view:'+viewer:safe.test(actionRoute)?actionRoute:'sheet'
+ if(history.state?.overlay){updateView(overlay);return}
+ updateView()
+ history.pushState(viewState(overlay),'')
+}
+function endDialog(){
+ if(restoring||!history.state?.overlay||dismissing)return
+ dismissing=true
+ history.back()
+}
+function restoreView(route){
+ if(!route?.reno||!opened)return
+ if(dismissing){
+  dismissing=false;updateView();return
+ }
+ if(writing||(sheet.open&&formChanged&&!confirm('还有未保存的修改，确认放弃并返回吗？'))){
+  history.pushState(viewState(sheet.open?'sheet':null),'');return
+ }
+ restoring=true
+ try{
+  if(sheet.open)close()
+  const same=tab===route.tab&&detail===route.detail&&active===route.active&&room===rooms[route.room]
+  tab=route.tab;active=route.active;detail=route.detail;room=rooms[route.room]||'全部'
+  if(!same)render()
+  if($('.filters'))$('.filters').scrollLeft=route.x||0
+  scrollTo(0,route.y||0)
+  const overlay=route.overlay
+  if(overlay?.startsWith('view:')&&media(+overlay.slice(5)))openPic(+overlay.slice(5))
+  else if(['rate','reserve','add','backup','reset','search'].includes(overlay))doAction(overlay)
+  else if(/^item:[ib]\d+$/.test(overlay)&&[...data.cabs,...data.items].some(i=>i.id===overlay.slice(5)))doAction(overlay)
+  else if(/^deal:\d+$/.test(overlay)&&data.deals.some(i=>i.id===+overlay.slice(5)))doAction(overlay)
+  else if(overlay==='undo'&&changes.length)askUndo()
+  else if(overlay==='compareVersions'&&remoteConflict)compareVersions()
+  else if(overlay)updateView()
+ }finally{restoring=false}
+}
+function initNavigation(){
+ if('scrollRestoration'in history)history.scrollRestoration='manual'
+ const prev=history.state
+ if(prev?.reno)restoreView({...prev,overlay:null})
+ updateView()
+ window.addEventListener('popstate',e=>restoreView(e.state))
+ sheet.addEventListener('input',()=>{if(draft||sheet.classList.contains('photoform'))formChanged=true})
+}
 function nav(i){
- tab=i;detail=false;render();scrollTo(0,0)
+ const same=tab===i&&!detail
+ rememberView();tab=i;detail=false;render();scrollTo(0,0);visit(same)
 }
 let oldScroll=0
 function select(g){
  if(!detail)oldScroll=window.scrollY
- tab=0;active=g;detail=true;render();scrollTo(0,0)
+ const replace=detail&&tab===0&&!mobile.matches
+ rememberView();tab=0;active=g;detail=true;render();scrollTo(0,0);visit(replace)
 }
 function saveURL(url,name){
  let a=document.createElement('a');a.href=url;a.download=name;a.rel='noopener';document.body.append(a);a.click();a.remove()
 }
 function doAction(action,el){
  if(writing)return
+ actionRoute=action
  const [k,id]=action.split(':')
  switch(k){
   case 'tab':nav(+id);break
   case 'cat':select(+id);break
-  case 'back':detail=false;render();scrollTo(0,oldScroll);break
-  case 'filter':room=id;let sx=$('.filters').scrollLeft;render();$('.filters').scrollLeft=sx;break
+  case 'back':if(history.state?.detail)history.back();else{detail=false;render();scrollTo(0,oldScroll);updateView()}break
+  case 'filter':{const replace=room!=='全部'||room===id;rememberView();room=id;let sx=$('.filters').scrollLeft;render();$('.filters').scrollLeft=sx;visit(replace);break}
   case 'view':openPic(+id);break
   case 'prev':move(-1);break
   case 'next':move(1);break
@@ -232,8 +296,8 @@ function doAction(action,el){
   default:budgetAction(k,id,el)
  }
 }
-sheet.addEventListener('close',()=>{if(hasNew&&!writing)pull()});
-sheet.addEventListener('cancel',e=>{e.preventDefault();close()})
+sheet.addEventListener('close',()=>{if((hasNew||!ok||!ready)&&!writing&&!remoteConflict)pull()});
+sheet.addEventListener('cancel',e=>{e.preventDefault();if(!writing&&(!formChanged||confirm('还有未保存的修改，确认放弃并返回吗？')))close()})
 sheet.addEventListener('click',e=>{if(e.target===sheet){let b=sheet.getBoundingClientRect();if(e.clientX<b.left||e.clientX>b.right||e.clientY<b.top||e.clientY>b.bottom)close()}})
 document.addEventListener('click',e=>{const el=e.target.closest('[data-do]');if(el)doAction(el.dataset.do,el)})
 document.addEventListener('keydown',e=>{if(sheet.open&&sheet.classList.contains('viewer')){if(e.key==='ArrowLeft')move(-1);if(e.key==='ArrowRight')move(1)}})
@@ -342,6 +406,8 @@ function budgetAction(k,id,el){
  case 'apply':if(draft)commit(draft,picks[0]);break
  case 'toggle':{let d=clone(data);const v=d.deals.find(x=>x.id===+id);v.on=!v.on;commit(d,(v.on?'采用':'取消')+' · '+v.n);break}
  case 'undo':askUndo();break
+ case 'earlier':moreHistory();break
+ case 'csv':moreHistory(true);break
  case 'confirmundo':undoLatest();break
  case 'backup':backup();break
  case 'downloadjson':{let url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));saveURL(url,'装修手账-预算-'+new Date().toISOString().slice(0,10)+'.json');setTimeout(()=>URL.revokeObjectURL(url),12000);close();break}
@@ -349,7 +415,10 @@ function budgetAction(k,id,el){
  case 'print':close();printLedger();break
  case 'reset':resetPanel();break
  case 'resetpick':doReset(id);break
- case 'sync':case 'latest':close();pull(true);break
+ case 'compareVersions':compareVersions();break
+ case 'useRemote':useRemote();break
+ case 'acceptRemote':acceptRemote();break
+ case 'sync':case 'latest':if(remoteConflict)compareVersions();else{close();pull(true)}break
  case 'share':copyLink();break
  }
 }
@@ -365,16 +434,37 @@ function printLedger(){
 let store,initial,groups,originals,project,revision='none',loading,writing=false,opened=false,ready=false
 let album=[],latestSeen='',hasNew=false
 const images=new Map(), extTypes=['image/jpeg','image/png','image/webp','image/avif','image/heic']
+let dirty=false, remoteConflict=null, problem='',deviceBlocked=false,checking=false,slow=false,sequence=0
 function statusMsg(){
- return writing?'保存中':hasNew?'有更新':!ready?'连接中':ok?'已同步':'同步失败'
+ return writing?'保存中':deviceBlocked?'需刷新':remoteConflict?'待核对':hasNew?'有更新':dirty?'待同步':!ready?'连接中':ok?'已同步':'未连接'
 }
 function cloudMark(){
- return icon(!ok?'CloudOff':writing||!ready?'CloudUpload':hasNew?'RefreshCw':'CloudCheck',17)+'<span>'+statusMsg()+'</span>'
+ return icon(writing||!ready?'CloudUpload':dirty||hasNew||deviceBlocked?'RefreshCw':ok?'CloudCheck':'CloudOff',17)+'<span>'+statusMsg()+'</span>'
 }
 function cloudStatus(){
  const el=root.querySelector('.status')
- if(el){el.innerHTML=cloudMark();el.classList.toggle('rise',!ok||hasNew)}
+ if(el){el.innerHTML=cloudMark();el.classList.toggle('rise',!ok||dirty||hasNew||deviceBlocked)}
  document.body.classList.toggle('writing',writing)
+ const bar=$('#syncbar')
+ if(!bar)return
+ const busy=checking&&!writing
+ let title='',desc='',action='sync',label=busy?'重试中':'重试'
+ if(deviceBlocked){
+   title='另一个标签页保存了修改';desc='请先备份当前预算，再刷新页面。';action='backup';label='备份'
+ }else if(remoteConflict){
+   title='本机和云端都有新修改';desc='两份都保留了，请核对后再继续。';action='compareVersions';label='核对'
+ }else if(dirty){
+   title='修改已存本机，尚未同步'
+   desc=problem||'保持页面打开，连上云端后将自动重试。'
+ }else if(ready&&!ok){
+   title=latestSeen?'暂时连不上云端，显示上次同步版':'暂时连不上云端，显示初始版'
+   desc=problem||'预算可在本机修改。请切换网络后重试。'
+ }else if(!ready&&slow){
+   title=latestSeen?'正在核对上次同步的内容':'已打开初始版，正在连接云端'
+   desc='可以先浏览，云端数据稍后更新。';label=''
+ }
+ bar.hidden=!title
+ if(title)bar.innerHTML='<div><strong>'+esc(title)+'</strong><span>'+esc(desc)+'</span></div>'+(label?act(action,label,'retry'):'')
 }
 function header(){
  return `<header><div class="headwrap"><div class="brand">${logo()}<span>${esc(project.title)} <strong>${esc(project.model)}</strong></span></div>
@@ -391,37 +481,112 @@ function validAlbum(a){
  return true
 }
 function validState(s){
- return s&&check(s.data)&&validAlbum(s.album)&&Array.isArray(s.changes)&&s.changes.length<=20&&s.changes.every(c=>c&&Number.isSafeInteger(c.at)&&typeof c.title==='string'&&c.title.length<=350&&Number.isFinite(c.from)&&Number.isFinite(c.to)&&check(c.prev)&&validAlbum(c.photos))
+ return s&&(!Object.hasOwn(s,"journal")||validJournal(s.journal))&&check(s.data)&&validAlbum(s.album)&&Array.isArray(s.changes)&&s.changes.length<=20&&s.changes.every(c=>c&&Number.isSafeInteger(c.at)&&typeof c.title==='string'&&c.title.length<=350&&Number.isFinite(c.from)&&Number.isFinite(c.to)&&check(c.prev)&&validAlbum(c.photos))
 }
+function current(){return {data,album,changes,journal}}
+function original(){return {data:clone(initial),album:[],changes:[],journal:emptyJournal()}}
 function install(state,version){
  if(!validState(state))throw Error('invalid')
- data=state.data;changes=state.changes;album=state.album
+ data=state.data;changes=state.changes;album=state.album;journal=journalOf(state)
  revision=version;photoCache=new Map(album.map(p=>[p.id,p]))
- ready=true;ok=true;hasNew=false
+ sequence++;hasNew=false;remoteConflict=null
  render()
 }
+function failure(e){
+ ok=false;ready=true
+ if(e?.message==='another-tab'){deviceBlocked=true;return}
+ problem=e?.status===403?'无法验证共享权限，请核对完整邀请链接。':
+   e?.name==='OperationError'||e?.message==='invalid'||e?.message==='version'?'云端内容未通过校验，已保留本机版本。':
+   e?.name==='AbortError'?'连接超时，将自动重试。也可切换到 Wi-Fi。':
+   e?.status?'服务返回 '+e.status+'，稍后会自动重试。':
+   !navigator.onLine?'网络已断开，恢复连接后会自动重试。':
+   dirty?'请保留此浏览器的数据。连上云端后会自动重试。':'预算可存本机，试试切换 Wi-Fi 或移动数据。'
+}
+function remember(state,version,pending){
+ return store.remember({state,version,dirty:pending,seen:latestSeen})
+}
+function synced(state,version,redraw=true){
+ const persist=redraw||!latestSeen||dirty||!ok
+ latestSeen=Date.now()
+ ready=ok=true;dirty=hasNew=false;remoteConflict=null;problem=''
+ if(redraw)install(state,version)
+ if(persist)remember(state,version,false).catch(e=>{
+   if(e.message==='another-tab'){deviceBlocked=true;cloudStatus()}
+ })
+}
+function compareVersions(){
+ if(!remoteConflict)return
+ const there=rec(remoteConflict.state.data).total, here=rec(data).total
+ wrap('核对两份修改','<p class="note">本机改动还没有上传。建议先导出本机预算，再打开云端版本核对。图片可从设计图单独下载。</p>'+
+    '<div class="resetinfo"><strong>本机预算</strong><span>'+cash(here)+'</span></div>'+
+    '<div class="resetinfo"><strong>云端预算</strong><span>'+cash(there)+'</span></div>'+
+    act('downloadjson',icon('FileDown')+'导出本机预算','backuprow'),
+    act('close','保留本机','second')+act('useRemote','使用云端版','primary'))
+}
+function useRemote(){
+ if(!remoteConflict)return
+ wrap('确定使用云端版本？','<p class="note">这会丢弃本机待同步的改动。请先确认重要内容已备份，云端内容不会改变。</p>',okbar('确认切换','acceptRemote'))
+}
+async function acceptRemote(){
+ if(!remoteConflict||writing)return
+ const {state,version}=remoteConflict
+ writing=true;cloudStatus()
+ try{
+  await remember(state,version,false)
+  session='saved';close();dirty=false;ok=ready=false;problem=''
+  install(state,version)
+ }catch(e){failure(e);warn('本机数据已变化，请备份后刷新。')}
+ finally{writing=false;cloudStatus()}
+ if(!dirty)pull(true)
+}
 async function pull(force=false){
- if(!opened||writing)return
+ if(!opened||writing||deviceBlocked||sheet.open)return
  if(loading)return loading
- const startRevision=revision
+ const startRevision=revision, start=sequence
  const run=async()=>{
+  checking=true
+  if(force)cloudStatus()
+  let flushing=false
   try{
    const delta=await store.read(startRevision)
-   if(writing||revision!==startRevision)return
+   if(writing||sequence!==start)return
    if(delta&&sheet.open){hasNew=true;return}
-   if(delta){
-    install(delta.state||{data:initial,changes:[],album:[]},delta.version)
-    if(latestSeen)notify('已收到其他设备的修改')
+   if(sheet.open&&dirty)return
+   const brought=delta&&(delta.state||original())
+   if(delta&&!validState(brought))throw Error('invalid')
+   if(dirty){
+    if(delta){
+     // A lost response does not mean a lost write. Compare before retrying.
+     const equal=(a,b)=>journalOf(a).count===journalOf(b).count&&journalOf(a).entries[0]?.id===journalOf(b).entries[0]?.id&&['data','album'].every(k=>JSON.stringify(a[k])===JSON.stringify(b[k]))
+     if(equal(brought,current())){
+      synced(brought,delta.version);notify('本机修改已同步');return
+     }
+     if(revision!=='none'||!equal(brought,original())){
+      remoteConflict={state:brought,version:delta.version};ready=true;ok=true
+      if(force)compareVersions()
+      return
+     }
+    }
+    writing=flushing=true;cloudStatus()
+    const state=current()
+    const tag=await sendState(delta?.version||revision,state)
+    synced(state,tag);notify('本机修改已同步')
+   }else if(delta){
+    const previous=latestSeen
+    synced(brought,delta.version)
+    if(previous||force)notify('已收到其他设备的修改')
+   }else{
+    synced(current(),revision,false)
+    if(force)notify('已是最新版本')
    }
-   ok=true;ready=true
-   latestSeen=Date.now()
-   if(force&&!delta)notify('已是最新版本')
+   root.querySelectorAll('.imgfail').forEach(attachPhoto)
   }catch(e){
-   if(!writing&&revision===startRevision){
-    if(ok||force)notify('暂时无法同步，请检查网络后重试',true)
-    ok=false;ready=true
+   if((!writing||flushing)&&sequence===start){
+    failure(e)
+    if(e.status===409)problem='云端刚刚更新，正在重新核对版本。'
+    if(force)notify('云端暂未连接，请稍后重试',true)
    }
-  }finally{cloudStatus()}
+  }finally{if(flushing)writing=false;checking=false;cloudStatus()}
  }
  loading=run();try{await loading}finally{loading=null}
 }
@@ -431,25 +596,43 @@ function conflict(){
 }
 async function transact(next,title,options={}){
  if(writing)return
+ if(deviceBlocked)return warn('本机另一个标签页有修改。请导出预算后刷新。')
+ if(remoteConflict)return compareVersions()
  if(hasNew)return conflict()
- if(!ready)return warn('正在读取共享记录，请稍后再保存。')
- if(!ok){await pull(false);if(!ok)return warn('尚未连接到共享服务，改动未保存。请检查网络后重试。');if(hasNew)return conflict();if(writing)return}
  if(!check(next))return warn('请检查金额、数量和单位。')
+ if(options.upload&&(!ready||!ok||dirty))return warn('图片需要联网保存。请先让预算同步成功，再上传图片。')
  const previous=revision
- writing=true;cloudStatus()
+ writing=true;sequence++;cloudStatus()
  try{
    const nextAlbum=options.photoUpdate?await options.photoUpdate():album
-   const change={title,at:Date.now(),prev:data,photos:album,from:rec(data).total,to:rec(next).total}
+   const change={title,id:hex(crypto.getRandomValues(new Uint8Array(12))),at:Date.now(),prev:data,photos:album,from:rec(data).total,to:rec(next).total}
    const log=options.undo?changes.slice(1):[change,...changes].slice(0,20)
-   let state={data:next,album:nextAlbum,changes:log}
+   let state={data:next,album:nextAlbum,changes:log,journal:appendChange(change,next,nextAlbum)}
    if(!validState(state))throw Error('invalid')
    while(log.length>1&&new Blob([JSON.stringify(state)]).size>1930000)log.pop()
-   const newTag=await store.save(previous,state)
+   if(new Blob([JSON.stringify(state)]).size>2050000)throw Error('capacity')
+   let newTag=null
+   if(ok&&ready&&!dirty){
+    try{newTag=await sendState(previous,state)}
+    catch(e){
+     if(e.status===409||e.status===413||e.message==='capacity')throw e
+     failure(e)
+    }
+   }
+   if(!newTag){
+    // Never acknowledge a local edit until the encrypted device transaction commits.
+    try{await remember(state,previous,true)}
+    catch(e){if(e.message==='another-tab')throw e;throw Error('storage')}
+    dirty=true
+   }
    if(options.reset){room='全部';detail=false;tab=options.reset==='photos'?2:0}
    if(options.room&&room!=='全部')room=options.room
-   session="saved";close();install(state,newTag);latestSeen=Date.now()
+   session='saved';close()
+   if(newTag)synced(state,newTag)
+   else install(state,previous)
    if(options.reset)scrollTo(0,0)
-   notify(options.message||'已保存，其他设备会同步更新')
+   notify(newTag?(options.message||'已保存，其他设备会同步更新'):'已存本机，等待同步')
+   if(!newTag)setTimeout(()=>pull(),600)
    if(tempURL){URL.revokeObjectURL(tempURL);tempURL=null}
  }catch(e){
    if(e.status===409){conflict();return}
@@ -457,14 +640,16 @@ async function transact(next,title,options={}){
    if(e.status===507)message='共享图库已达到容量上限，请联系管理者。'
    else if(e.status===413||e.message==='capacity')message='内容太大，请缩小图片或分次保存。'
    else if(e.message==='invalid')message='项目或图片信息不完整，请检查后再试。'
-   else ok=false
+   else if(e.message==='storage')message='本机存储不可用，本次修改未保存。请保留此页，连接网络后重试。'
+   else if(e.message==='another-tab'){deviceBlocked=true;message='另一页已保存修改，本次未保存。请备份后刷新。'}
+   else{failure(e);if(options.upload)message='图片上传未完成，请在网络恢复后重新上传。'}
    if(sheet.open)warn(message);else notify(message,true)
  }finally{writing=false;cloudStatus()}
 }
 function commit(d,title){return transact(d,title)}
 function undoLatest(){
  const c=changes[0];if(!c)return
- return transact(c.prev,'撤销',{undo:true,photoUpdate:async()=>c.photos,message:'已撤销，并同步到共享手账'})
+ return transact(c.prev,'撤销 · '+c.title,{undo:true,photoUpdate:async()=>c.photos,message:'已撤销，并同步到共享手账'})
 }
 function resetPanel(){
  const origin=rec(initial),now=rec(data)
@@ -554,10 +739,10 @@ async function changePhoto(erase=false){
    list.push({id,room:place,name,ref,type:file.type,plan:old?.plan||false})
    return list
  }
- return transact(data,label+' · '+name,{photoUpdate,room:place,message:'图库已保存并同步'})
+ return transact(data,label+' · '+name,{upload:!erase,photoUpdate,room:place,message:'图库已保存并同步'})
 }
 function backup(){
- wrap('分享与备份',`<p class="note">用同一条完整链接打开，手机和电脑会同步。拿到链接的人都能修改预算、替换图片或重置手账。</p>
+ wrap('分享与备份',`<p class="note">显示「已同步」后，手机和电脑可查看相同内容。待同步时请勿清除浏览器数据。拿到链接的人都能修改预算、替换图片或重置手账。</p>
  ${act('share',icon('Link2',21)+'复制共享编辑链接 '+icon('Copy',17),'backuprow')}
  ${act('sync',icon('CloudCheck',21)+'刷新共享数据 <i>'+statusMsg()+'</i>','backuprow')}
  ${act('downloadjson',icon('FileDown',21)+'导出可编辑预算 <i>JSON</i>','backuprow')}
@@ -593,18 +778,29 @@ async function start(){
    initial=raw.initial;groups=raw.groups;originals=raw.originals;project={title:raw.title,model:raw.model}
    if(!check(initial)||originals.length!==48)throw Error('initial')
    document.title=project.title+' '+project.model+' · 装修手账'
-   data=clone(initial);opened=true
-   render();await pull()
+   const local=await store.previous().catch(()=>null)
+   opened=true
+   if(local&&/^(none|[0-9a-f]{32})$/.test(local.version)&&validState(local.state)){
+    latestSeen=local.seen||'';dirty=!!local.dirty
+    install(local.state,local.version)
+   }else{data=clone(initial);render()}
+   initNavigation()
+   setTimeout(()=>{slow=true;if(!ready)cloudStatus()},1450)
+   await pull()
  }catch(e){
   if($('#message'))gate(e.name==='OperationError'||e.message==='invite'?'共享链接不完整或已失效，请核对。':'原始数据暂时无法加载，请稍后刷新。')
   else throw e
  }
 }
 window.addEventListener('hashchange',()=>location.reload())
-window.addEventListener('online',()=>pull())
-window.addEventListener('offline',()=>{ok=false;cloudStatus()})
+window.addEventListener('online',()=>{pull();setTimeout(()=>{if(!ok||dirty)pull()},900)})
+window.addEventListener('offline',()=>{failure();cloudStatus()})
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&opened&&!sheet.open)pull()})
 window.addEventListener('pageshow',e=>{if(e.persisted)pull()})
 window.addEventListener('focus',()=>{if(opened&&!sheet.open&&Date.now()-latestSeen>4000)pull()})
 setInterval(()=>{if(!document.hidden&&!sheet.open&&opened&&!writing)pull()},10500)
 start()
+if('serviceWorker'in navigator){
+ navigator.serviceWorker.register('./sw.js',{scope:'./',updateViaCache:'none'})
+ .then(()=>navigator.serviceWorker.ready).then(reg=>reg.active?.postMessage('warm')).catch(()=>{})
+}

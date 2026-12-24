@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#f4f6f3">
+<meta name="robots" content="noindex,nofollow,noarchive">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src '__SCRIPT_HASH__'; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://reno-ledger-sync-k8m45q.twinklinggeode512.chatgpt.site; base-uri 'none'; form-action 'none'; object-src 'none'">
+<title>装修手账</title>
+<link rel="icon" type="image/svg+xml" href="__ICON__">
+<style>__STYLES__</style>
+</head>
+<body>
+<div id="root">
+  <section class="gate">
+    <img src="__ICON__" width="50" height="50" alt="">
+    <h1>装修手账</h1>
+    <p id="message">正在打开共享手账…</p>
+    <div id="enter" hidden>
+      <label for="invite">完整分享链接或邀请码</label>
+      <input id="invite" type="password" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="粘贴完整的链接" maxlength="250">
+      <button id="join" class="primary">打开手账</button>
+      <small>拿到完整链接的人都能编辑预算和设计图，请仅转给一起装修的人。</small>
+    </div>
+    <noscript>请在启用 JavaScript 的浏览器中打开。</noscript>
+  </section>
+</div>
+<dialog id="sheet"></dialog>
+<div id="toast" role="status" aria-live="polite"></div>
+<input type="file" id="photoInput" accept="image/png,image/jpeg,image/webp,image/avif,image/heic" hidden>
+<input type="file" id="backupInput" accept="application/json,.json" hidden>
+<script>__SCRIPT__</script>
+</body>
+</html>
