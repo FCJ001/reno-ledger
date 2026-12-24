@@ -159,7 +159,7 @@ function openPic(n){
  dialog(`<div class="viewerhead">${ib('close','X','关闭预览','',22)}<div><b>${esc(p.name)}</b><span>${p.id<=48?("图 "+lab(p.id)):"新增图片"}　·　${esc(p.room)}</span></div>${ib('download','Download','下载这张图','',20)}</div>
  <div class="stage" id="stage"><div class="canvas"><img alt="${esc(p.name)}" data-image="${p.id}"></div></div>
  ${arr.length>1?ib('prev','ChevronLeft','上一张','pg prev',23)+ib('next','ChevronRight','下一张','pg next',23):''}
- <div class="film">${arr.slice(Math.max(0,Math.min(ix-3,arr.length-7)),Math.max(0,Math.min(ix-3,arr.length-7))+7).map(t=>act('view:'+t.id,'<img alt="" src="'+t.src+'">','frame '+(t.id===n?'current':''),'查看'+t.name)).join('')}</div>
+ <div class="film">${arr.slice(Math.max(0,Math.min(ix-3,arr.length-7)),Math.max(0,Math.min(ix-3,arr.length-7))+7).map(t=>act('view:'+t.id,'<img alt="" data-image="'+t.id+'">','frame '+(t.id===n?'current':''),'查看'+t.name)).join('')}</div>
  <div class="photoactions">${act('zoom',icon('ZoomIn',19)+'放大','zbtn')}${photoCache.has(n)?act('revert',icon(n>48?'Trash2':'Undo2',17)+(n>48?'移除':'恢复原图'),'rvbtn'):''}${act('replace',icon('Replace',18)+'替换图片','replace')}</div>`,'viewer')
  const stage=$('#stage')
  let x=0,y=0
