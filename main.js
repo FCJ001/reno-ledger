@@ -59,7 +59,8 @@ function notify(msg,alert=false){
 function close(){if(writing&&session!=='saved')return;sheet.oninput=null;if(sheet.open){sheet.close();endDialog()}formChanged=false;sheet.innerHTML='';sheet.className='';document.body.classList.remove('locked');draft=null;session='';editingPhoto=null}
 const tabinfo=[['ChartPie','预算','装修预算'],['HandCoins','省钱','省钱清单'],['Images','设计图','设计图'],['History','记录','修改记录']]
 function tabs(){return tabinfo.map(([k,a,b],i)=>act('tab:'+i,icon(k,21)+`<span class="desk">${b}</span><span class="mob">${a}</span>`,i===tab?'chosen':'' )).join('')}
-function logo(){return `<svg class="logo" width="34" height="34" viewBox="0 0 36 36" fill="none" aria-hidden="true"><rect width="36" height="36" rx="11" fill="#165948"/><path d="M7.8 27V13.5L18 6.9l10.2 6.6V27h-6.5V16.3h-7.4V27z" stroke="#fff" stroke-linejoin="round" stroke-width="2.1"/><path d="M18 27v-6" stroke="#efc58a" stroke-width="2.05" stroke-linecap="round"/></svg>`}
+function logo(){return document.querySelector('link[rel=icon]').href}
+function brand(){return `<div class="brand"><img class="logo" src="${logo()}" width="38" height="38" alt=""><span class="wordmark"><b>小加<i>和</i>小付</b><small>装修手账</small></span></div>`}
 function summary(s){
  let photo=media(7)
  return `<section class="hero"><div class="cover"><img alt="" data-image="${photo.id}"><div class="wash"></div><div class="cap"><div class="quiet">硬装总预算</div><div class="grand num ${fmt(s.total).length>8?'wide':''}"><span>¥</span>${fmt(s.total)}</div><div class="meta">约 94 ㎡<i></i>三室两厅<i></i>实用省钱</div></div></div>
@@ -424,7 +425,7 @@ function budgetAction(k,id,el){
 }
 function printLedger(){
  let s=rec(data),paper=document.createElement('article');paper.id='print'
- paper.innerHTML=`<h1>${esc(project.title)} ${esc(project.model)} · 硬装预算</h1><p>约 94 ㎡　/　开放式厨房　/　全屋定制及中央空调</p><h2>含备用金总计 ${cash(s.total)}</h2><p>直接费用 ${cash(s.direct)}　·　备用金 ${fmt(data.reserve)}%　${cash(s.reserve)}　·　已省 ${cash(s.saved)}</p><div class="prlist">${s.cats.map(g=>`<div>${g.name}<b>${cash(g.value)}</b></div>`).join('')}</div><p>已含施工和材料。已封窗，家具、软装和后购电器未计。金额以复尺及书面报价为准。</p>
+ paper.innerHTML=`<div class="printbrand">${brand()}</div><h1>${esc(project.title)} ${esc(project.model)} · 硬装预算</h1><p>约 94 ㎡　/　开放式厨房　/　全屋定制及中央空调</p><h2>含备用金总计 ${cash(s.total)}</h2><p>直接费用 ${cash(s.direct)}　·　备用金 ${fmt(data.reserve)}%　${cash(s.reserve)}　·　已省 ${cash(s.saved)}</p><div class="prlist">${s.cats.map(g=>`<div>${g.name}<b>${cash(g.value)}</b></div>`).join('')}</div><p>已含施工和材料。已封窗，家具、软装和后购电器未计。金额以复尺及书面报价为准。</p>
  ${s.cats.map(g=>`<section><h2>${g.name}　${cash(g.value)}</h2>${g.rows.map(o=>`<div class="pritem"><span>${esc(o.n)}</span><span>${g.id===0?fmt(o.w)+' × '+fmt(o.h)+' 米 × '+o.q+' 组 · '+fmt(o.area)+' ㎡ × '+fmt(s.unit):fmt(o.q)+' '+esc(o.u)+' × '+fmt(o.p)+' 元'+(o.amt<o.base?' · 省 '+fmt(round(o.base-o.amt,2)):'')}</span><b>${cash(o.amt)}</b></div>`).join('')}</section>`).join('')}`
  document.getElementById('print')?.remove();document.body.append(paper);window.print()
 }
@@ -467,7 +468,7 @@ function cloudStatus(){
  if(title)bar.innerHTML='<div><strong>'+esc(title)+'</strong><span>'+esc(desc)+'</span></div>'+(label?act(action,label,'retry'):'')
 }
 function header(){
- return `<header><div class="headwrap"><div class="brand">${logo()}<span>${esc(project.title)} <strong>${esc(project.model)}</strong></span></div>
+ return `<header><div class="headwrap">${brand()}
  <nav class="topnav">${tabs()}</nav>
  <div class="headtools">${act('sync',cloudMark(),'status '+(ok?'':'rise'),'刷新共享数据')}${act('reset',icon('RotateCcw',16)+'重置','quickreset','一键重置')}${act('backup',icon('Ellipsis',20)+'<span class="desk">更多</span>','backup','分享与备份')}</div></div></header>`
 }
@@ -763,21 +764,20 @@ function gate(message){
  const join=()=>{
   const value=$('#invite').value.trim().split('#').pop().replace(/^s=/,'')
   if(!/^[\w-]{32}$/.test(value)){$('#message').textContent='请复制完整链接，包含 # 后的内容。';return}
-  location.replace(location.pathname+'#'+value)
-  location.reload()
+  location.replace(location.pathname+location.search+'#'+value)
  }
  $('#join').onclick=join;$('#invite').onkeydown=e=>{if(e.key==='Enter')join()}
 }
 async function start(){
  const code=location.hash.slice(1).replace(/^s=/,'')
- if(!code){gate('输入完整的分享链接即可查看和编辑。');return}
+ if(!code){gate('用你们的完整分享链接打开手账。');return}
  if(!window.isSecureContext||!crypto.subtle){gate('请使用系统浏览器，通过 HTTPS 打开共享链接。');return}
  try{
    store=await createStore(code)
    const raw=await store.initial()
    initial=raw.initial;groups=raw.groups;originals=raw.originals;project={title:raw.title,model:raw.model}
    if(!check(initial)||originals.length!==48)throw Error('initial')
-   document.title=project.title+' '+project.model+' · 装修手账'
+   document.title='小加和小付的装修手账'
    const local=await store.previous().catch(()=>null)
    opened=true
    if(local&&/^(none|[0-9a-f]{32})$/.test(local.version)&&validState(local.state)){

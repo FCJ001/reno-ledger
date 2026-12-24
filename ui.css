@@ -296,3 +296,24 @@ img[data-image]:not([src]){opacity:0}img.imgfail{opacity:1!important;font-size:1
 .historyend{text-align:center;color:var(--dim);font-size:13px;padding:20px 0 10px}
 @media(max-width:920px){.entry .record{flex-wrap:wrap;gap:6px}.entry .record div{flex-basis:100%;gap:3px}.entry .delta{margin-left:auto}.entry .record small,.entry .move,.entry .delta{font-size:12px}}
 @media(max-width:370px){.history .sectop .count{display:inline;font-size:11px}.history .sectop .add{padding-inline:6px}.history .sectop h1{font-size:18px}}
+
+/* One shared wordmark, including the invitation screen and the print view. */
+.brand{flex:none;gap:10px;color:#174938}
+.brand .logo{display:block;width:42px;height:42px;flex:none}
+.wordmark{display:flex;align-items:stretch;flex-direction:column;gap:5px;white-space:nowrap;text-align:left}
+.wordmark b{display:block;line-height:1.05;letter-spacing:.03em;font-size:20px;font-weight:720}
+.wordmark i{font-weight:500;display:inline-block;margin-inline:.15em;font-size:.76em;color:#a06032;font-style:normal;vertical-align:1px}
+.wordmark small{font-weight:540;color:#58766b;font-size:11px;display:flex;align-items:center;gap:5px;line-height:1;letter-spacing:.18em}
+.wordmark small:before,.wordmark small:after{content:'';height:1px;background:#bad0c6;flex:1}
+.gate h1.brand{margin:0 0 24px;gap:15px}
+.gate .brand .logo{width:58px;height:58px}
+.gate .wordmark b{font-size:27px}
+.gate .wordmark small{margin:0;font-size:14px;color:#58766b;line-height:1.35}
+.gate .brand .wordmark{gap:6px}
+.gate #enter small{font-size:13px;color:#62736c}
+@media(max-width:799px){
+ .brand{gap:8px}.brand .logo{width:37px;height:37px}
+ .wordmark{gap:4px}.wordmark b{font-size:17px}.wordmark small{font-size:10px}
+}
+@media(max-width:370px){.brand{gap:6px}.brand .logo{width:33px;height:33px}.wordmark b{font-size:16px}.gate{padding:24px}}
+@media print{.printbrand{display:block}.printbrand .wordmark b{font-size:17px}.printbrand .logo{width:36px;height:36px}}
