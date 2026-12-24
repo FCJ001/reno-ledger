@@ -1,0 +1,610 @@
+import {symbols} from './icons.js';
+import {createStore} from './storage.js';
+
+const $=sel=>document.querySelector(sel), root=$('#root'), sheet=$('#sheet')
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
+const clone=obj=>JSON.parse(JSON.stringify(obj))
+const fmt=n=>Number(n).toLocaleString('en-US',{maximumFractionDigits:2}), cash=n=>'¥'+fmt(n)
+const round=(n,p=0)=>Math.round((n+1e-9)*10**p)/10**p
+const sum=a=>round(a.reduce((x,y)=>x+y,0),2)
+const icon=(k,z=20)=>`<svg width="${z}" height="${z}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${symbols[k]||''}</svg>`
+const act=(key,label,cls='',aria='')=>`<button type="button" class="${cls}" data-do="${key}" ${aria?'aria-label="'+esc(aria)+'" title="'+esc(aria)+'"':''}>${label}</button>`
+const ib=(key,k,aria,cls='',z=19)=>act(key,icon(k,z),'ib '+cls,aria)
+const findGroup=g=>groups.find(x=>x.id===g)
+const money=n=>`<span class="num money"><small>¥</small>${fmt(n)}</span>`
+const diff=n=>(n>0?'+':n<0?'−':'')+cash(Math.abs(n))
+const signed=n=>`<span class="num ${n<=0?'green':'rise'}">${diff(n)}</span>`
+let data=null,changes=[],ok=true,draft,session='',picks=[],tab=0,active=0,detail=false,search='',room='全部',viewer=0,zoom=1,editingPhoto=null,photoCache=new Map(),flashTimer
+const mobile=window.matchMedia('(max-width: 799px)')
+function rec(d){
+ const cabs=d.cabs.map(o=>({...o,area:round(o.w*o.h*o.q,2)}))
+ const area=sum(cabs.map(o=>o.area))
+ const base={cab:round(d.rate*area,2)}
+ const qty={cab:area}
+ d.items.forEach(o=>{base[o.id]=round(o.q*o.p);qty[o.id]=o.q})
+ const net={...base}
+ const offers=d.deals.map(o=>{
+  let linked=o.item==='cab'?null:d.items.find(it=>it.id===o.item)
+  let q=o.id===17?1:o.count!==null?Math.min(o.count,qty[o.item]):qty[o.item]
+  let old=o.count!==null?Math.min(base[o.item],round(linked.p*q,2)):base[o.item]
+  let offer=round(o.price*q+o.extra,2),cut=Math.max(0,round(old-offer,2))
+  if(o.on)net[o.item]=round(base[o.item]-cut,2)
+  return {...o,q,old,offer,cut}
+ })
+ const cost=offers.find(o=>o.id===19)
+ const unit=cost.on&&cost.cut>0?cost.price:d.rate
+ cabs.forEach(o=>o.amt=round(o.area*unit,2))
+ const rows=d.items.map(o=>({...o,base:base[o.id],amt:net[o.id],opt:offers.find(v=>v.item===o.id)}))
+ const cats=groups.map(g=>{let sub=g.id===0?cabs:rows.filter(o=>o.g===g.id);return {...g,rows:sub,value:g.id===0?net.cab:sum(sub.map(o=>o.amt))}})
+ const direct=sum(cats.map(c=>c.value)),reserve=round(direct*d.reserve/100)
+ return {direct,reserve,total:sum([direct,reserve]),cabs,area,base,net,unit,cats,offers,active:offers.filter(o=>o.on).length,saved:sum(offers.map(o=>o.on?o.cut:0))}
+}
+function check(d){
+ const valid=n=>typeof n==='number'&&n>=0&&n<=9999999&&Number.isFinite(n)
+ const str=v=>typeof v==='string'&&v.length<=260
+ try{
+ if(!valid(d.rate)||!valid(d.reserve)||d.reserve>100||!Array.isArray(d.items)||!Array.isArray(d.cabs)||!Array.isArray(d.deals))return false
+ if(d.items.length>300||d.cabs.length>120||d.deals.length!==initial.deals.length)return false
+ if(!d.items.every(o=>typeof o.id==='string'&&/^i\d+$/.test(o.id)&&o.g!==0&&findGroup(o.g)&&str(o.n)&&str(o.u)&&valid(o.p)&&valid(o.q)&&str(o.t)))return false
+ if(!d.cabs.every(o=>typeof o.id==='string'&&/^b\d+$/.test(o.id)&&str(o.n)&&valid(o.w)&&valid(o.h)&&valid(o.q)&&Number.isInteger(o.q)&&str(o.t)))return false
+ if(!d.deals.every((o,i)=>o.id===initial.deals[i].id&&o.item===initial.deals[i].item&&str(o.n)&&str(o.u)&&str(o.t)&&typeof o.on==='boolean'&&valid(o.price)&&valid(o.extra)&&(o.count===null||valid(o.count))))return false
+ if(new Set([...d.cabs,...d.items].map(o=>o.id)).size!==d.cabs.length+d.items.length)return false
+ return rec(d).total<1e10
+ }catch{return false}
+}
+function notify(msg,alert=false){
+ if(sheet.open&&alert&&$('#err')){$('#err').textContent=msg;return}
+ clearTimeout(flashTimer);let el=$('#toast');el.innerHTML=icon(alert?'CircleAlert':'CircleCheck',18)+esc(msg);el.classList.add('show');flashTimer=setTimeout(()=>el.classList.remove('show'),2850)
+}
+function close(){if(writing&&session!=='saved')return;sheet.oninput=null;if(sheet.open)sheet.close();sheet.innerHTML='';sheet.className='';document.body.classList.remove('locked');draft=null;session='';editingPhoto=null}
+const tabinfo=[['ChartPie','预算','装修预算'],['HandCoins','省钱','省钱清单'],['Images','设计图','设计图'],['History','记录','修改记录']]
+function tabs(){return tabinfo.map(([k,a,b],i)=>act('tab:'+i,icon(k,21)+`<span class="desk">${b}</span><span class="mob">${a}</span>`,i===tab?'chosen':'' )).join('')}
+function logo(){return `<svg class="logo" width="34" height="34" viewBox="0 0 36 36" fill="none" aria-hidden="true"><rect width="36" height="36" rx="11" fill="#165948"/><path d="M7.8 27V13.5L18 6.9l10.2 6.6V27h-6.5V16.3h-7.4V27z" stroke="#fff" stroke-linejoin="round" stroke-width="2.1"/><path d="M18 27v-6" stroke="#efc58a" stroke-width="2.05" stroke-linecap="round"/></svg>`}
+function summary(s){
+ let photo=media(7)
+ return `<section class="hero"><div class="cover"><img alt="" data-image="${photo.id}"><div class="wash"></div><div class="cap"><div class="quiet">硬装总预算</div><div class="grand num ${fmt(s.total).length>8?'wide':''}"><span>¥</span>${fmt(s.total)}</div><div class="meta">约 94 ㎡<i></i>三室两厅<i></i>实用省钱</div></div></div>
+ <div class="split"><div><div class="muted">硬装直接费用</div>${money(s.direct)}</div>${act('reserve',`<div class="muted">备用金 ${fmt(data.reserve)}% ${icon('Pencil',13)}</div>${money(s.reserve)}`,'reserve','调整备用金比例')}</div></section>
+ ${act('tab:1',icon('HandCoins',21)+`<span>已选 ${s.active} 项，省下 <strong class="num">${cash(s.saved)}</strong></span><span class="push">省钱清单 ${icon('ChevronRight',15)}</span>`,'savingline')}`
+}
+function mark(g){return `<span class="mark" style="--h:${g.color}">${icon(g.icon,19)}</span>`}
+function categories(s){
+ let share=g=>s.direct?100*g.value/s.direct:0
+ return `<section class="paper catpaper">
+ <div class="cattitle"><h2>费用分类 <small>12</small></h2>${act('search',icon('Search',16)+'查找项目','find')}</div>
+ <div class="ruler" aria-hidden="true">${s.cats.map(g=>g.value?`<span style="background:${g.color};flex:${g.value}"></span>`:'').join('')}</div>
+ <div class="categories">${s.cats.map(g=>act('cat:'+g.id,mark(g)+`<span class="gname">${g.name}</span><span class="pct num">${share(g).toFixed(1)}%</span>${money(g.value)}${icon('ChevronRight',15)}`,'cat '+(active===g.id?'here':''))).join('')}</div>
+ <p class="scope">占比按直接费用计算。含定制、厨卫及中央空调，不含家具、软装、后配家电和已封好的窗。</p></section>`
+}
+function detailView(s){
+ let g=s.cats.find(o=>o.id===active),cab=active===0
+ let top=`<div class="sectop"><div class="flex">${ib('back','ArrowLeft','返回费用分类','mob',21)}<h1>${g.name}</h1><span class="count">${g.rows.length} 项</span></div>${act('add',icon('Plus',17)+(cab?'新增柜体':'新增项目'),'add')}</div>`
+ let prices=cab?`<div class="equation">
+ <span><small>投影面积</small><strong class="num">${fmt(s.area)} <em>㎡</em></strong></span><i>×</i>
+ ${act('rate',`<small>单价 ${icon('Pencil',13)}</small><strong class="num">${fmt(s.unit)} <em>元/㎡</em></strong>`,'rate','修改定制单价')}<i>=</i><span><small>定制合计</small>${money(g.value)}</span></div>`:
+ `<div class="equation sums"><span><small>本类计入</small>${money(g.value)}</span><span><small>本类已省</small>${money(sum(g.rows.map(o=>o.base-o.amt)))}</span><span><small>硬装总预算</small>${money(s.total)}</span></div>`
+ let head=cab?['柜体位置','宽 / 米','高 / 米','组数','投影 / ㎡','金额 / 元']:['施工项目','数量','单价 / 元','省下 / 元','计入 / 元']
+ let rows=g.rows.map(o=>{
+ let dims=cab?`${fmt(o.w)} × ${fmt(o.h)} 米 · ${o.q} 组`:`${fmt(o.q)} ${esc(o.u)} × ${fmt(o.p)} 元`
+ let saved=cab?0:round(o.base-o.amt,2)
+ let vals=cab?[fmt(o.w),fmt(o.h),o.q,o.area.toFixed(2)]:[fmt(o.q)+' '+esc(o.u),fmt(o.p),saved>0?'−'+fmt(saved):'—']
+ return act('item:'+o.id,`<span class="rowname">${esc(o.n)}<em class="mob">${dims}${saved>0?' · 省 '+fmt(saved):''}</em></span>${vals.map(v=>`<span class="num desk">${v}</span>`).join('')}<b class="num"><i class="mob">¥</i>${fmt(o.amt)}</b><span class="pen">${icon('Pencil',15)}</span>`,'trow','编辑'+o.n)
+ }).join('')
+ return `<section class="paper mainpaper details">${top}${prices}
+ <div class="itemtable ${cab?'cabinets':''}"><div class="trow tlabels desk">${head.map(x=>`<span>${x}</span>`).join('')}<span></span></div>
+ ${rows}</div>
+ <div class="foothelp">${icon('Info',16)}<span>${cab?'投影面积按宽 × 高 × 组数计算，每项保留两位小数。单价暂含标准五金、运输与安装，台面另计。':'点项目可调整数量和单价，查看费用说明。已采用的省钱项只扣一次。'}</span></div>
+ ${cab?act('rate',icon('PencilLine',17)+'修改定制单价','primary mob bottomdo'):''}</section>`
+}
+function savings(s){
+ const map=(o)=>`<div class="dealrow">
+ ${act('deal:'+o.id,`<strong>${esc(o.n)}</strong><small>${esc(o.t)}</small>`,'descr')}<div class="dealctrl">
+ ${act('deal:'+o.id,`<b class="${o.cut?'green':'muted'}">${o.cut?(o.on?'已省 ':'可省 ')+cash(o.cut):'查看比价'}</b>${icon('Pencil',14)}`,'chipedit')}
+ <button type="button" aria-label="${esc(o.n)}" role="switch" aria-checked="${o.on}" class="toggle" data-do="toggle:${o.id}"><i></i></button>
+ </div></div>`
+ return `<section class="paper mainpaper"><div class="sectop"><h1>省钱清单</h1><span class="count">已选 ${s.active} 项</span></div>
+ <div class="equation sums"><span><small>直接省下</small>${money(s.saved)}</span><span><small>含备用金共省</small>${money(round(s.saved+round((s.direct+s.saved)*data.reserve/100)-s.reserve,2))}</span><span><small>硬装总预算</small>${money(s.total)}</span></div>
+ ${['自己做与网购','确认已包含再勾选','按新报价比价'].map((n,i)=>`<h3 class="rowtitle">${n}</h3>${s.offers.slice([0,3,7][i],[3,7,16][i]).map(map).join('')}`).join('')}
+ <p class="foothelp">每一项都可以改价。已选的新报价高于原价时，仍按较低的报价计算。</p></section>`
+}
+function records(){
+ return `<section class="paper mainpaper"><div class="sectop"><h1>修改记录</h1>${act('backup',icon('Download',17)+'备份','add')}</div>
+ <p class="muted note">最多保留 20 次共同修改，可从最新一条开始撤销。重置预算或设计图后也能在这里恢复。</p>
+ ${changes.length?changes.map((c,i)=>`<div class="record"><div><b>${esc(c.title)}</b><small>${new Date(c.at).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})} · ${cash(c.from)} → ${cash(c.to)}</small></div>${signed(round(c.to-c.from,2))}${i===0?act('undo',icon('Undo2',15)+'撤销','add'):''}</div>`).join(''):`<div class="empty">${icon('History',32)}<b>还没有修改记录</b><span>下一次保存预算或图片后，改动会显示在这里。</span>${act('tab:0','查看预算','add')}</div>`}</section>`
+}
+function render(){
+ if(!opened)return
+ const s=rec(data),isDetail=tab===0&&detail&&mobile.matches
+ const left=`<aside>${summary(s)}${tab===0?categories(s):overviewMini(s)}</aside>`
+ const right=tab===0?detailView(s):tab===1?savings(s):tab===2?gallery():records()
+ root.innerHTML=(isDetail?'':header())+`<main class="view${tab} ${isDetail?'sub':''}">${tab!==2?left:''}<div class="right">${right}</div></main>`+(isDetail?'':`<nav class="bottom">${tabs()}</nav>`)
+ mount(root);cloudStatus()
+}
+function overviewMini(s){
+ return `<div class="paper sideinfo"><h3>预算构成</h3>${s.cats.slice(0,3).map(g=>act('cat:'+g.id,mark(g)+`<span>${g.name}</span>${money(g.value)}`,'minicat')).join('')}${act('tab:0','全部费用 '+icon('ArrowRight',16),'add')}</div>`
+}
+
+function media(n){let m=originals.find(k=>k.id===n);return photoCache.get(n)||m}
+function dialog(markup,mode=''){
+ sheet.oninput=null; sheet.className=mode;sheet.innerHTML=markup
+ if(!sheet.open)sheet.showModal()
+ sheet.scrollTop=0;document.body.classList.add('locked');mount(sheet)
+}
+function wrap(title,content,foot='',mode=''){
+ dialog(`<div class="handle mob"></div><div class="dialogtop"><h2>${title}</h2>${ib('close','X','关闭')}</div><div class="dialogbody">${content}<p role="alert" id="err"></p></div>${foot?`<div class="dialogfeet">${foot}</div>`:''}`,mode)
+}
+function warn(msg){if($('#err')){$('#err').textContent=msg;$('#err').scrollIntoView({block:'nearest'})}else notify(msg,true)}
+function okbar(label='保存修改',key='apply'){return act('close','取消','second')+act(key,icon('Check',19)+label,'primary')}
+let files=[]
+const rooms=['全部','全屋','客餐厅','厨房','玄关','卧室','卫生间']
+const getPics= ()=>[...originals.map(t=>media(t.id)),...Array.from(photoCache.values()).filter(t=>t.id>48).sort((a,b)=>b.id-a.id)]
+const  pictureOrder=[1,2,3,4,7,8,10,11,24,25,36,34,46,47,39,43,45,48]
+const sortpic=p=>p.id<=4?p.id:p.id>48?4.5:pictureOrder.includes(p.id)?pictureOrder.indexOf(p.id)+1:p.id+50
+const roster=()=>getPics().filter(o=>room==='全部'||o.room===room).sort((a,b)=>sortpic(a)-sortpic(b))
+const lab=n=>n>48?'新增':String(n).padStart(2,'0')
+function photoBtn(p){
+ return act('view:'+p.id,`<div class="thumb ${p.plan?'drawing':''}"><img data-image="${p.id}" alt="" loading="lazy"><small>${photoCache.has(p.id)?p.id>48?'新增':'已替换':lab(p.id)}</small>${icon('Expand',15)}</div><div class="photoname"><span>${esc(p.name)}</span>${icon('ChevronRight',15)}</div>`,'photo','预览'+p.name)
+}
+function gallery(){
+ const all=getPics(),pics=roster(),hasPlans=['全部','全屋'].includes(room)
+ const tabs=rooms.map(r=>act('filter:'+r,r,'filter '+(r===room?'picked':''))).join('')
+ const sorted=pics.filter(p=>p.id>4)
+ let plan=hasPlans?`<div class="planblock">${act('view:4',`<img data-image="4" alt=""><span>${icon('Expand',14)} 三维鸟瞰</span>`,'bird','预览全屋三维鸟瞰')}<div class="plandocs"><h3>全屋布局</h3>${[1,2,3].map((i,k)=>act('view:'+i,`<b class="num">0${i}</b>${['家具平面图','吊顶与空调风口','客厅尺寸图'][k]}${icon('ChevronRight',14)}`,'planlink','预览'+media(i).name)).join('')}</div></div>`:''
+ return `<section class="gallery"><div class="sectop"><div class="flex"><h1>设计图</h1><span class="count">${pics.length} 张</span></div>${act('upload',icon('Plus',18)+'上传图片','primary upload')}</div>
+ <div class="filters">${tabs}</div><div class="galgrid">${plan}${sorted.map(photoBtn).join('')}</div>
+ <p class="foothelp">${icon('ShieldCheck',16)}<span>点开图片可放大、下载或替换。修改后，其他设备也能看到。</span></p></section>`
+}
+function openPic(n){
+ viewer=n;zoom=1
+ const p=media(viewer),arr=roster(),ix=arr.findIndex(x=>x.id===n)
+ dialog(`<div class="viewerhead">${ib('close','X','关闭预览','',22)}<div><b>${esc(p.name)}</b><span>${p.id<=48?("图 "+lab(p.id)):"新增图片"}　·　${esc(p.room)}</span></div>${ib('download','Download','下载这张图','',20)}</div>
+ <div class="stage" id="stage"><div class="canvas"><img alt="${esc(p.name)}" data-image="${p.id}"></div></div>
+ ${arr.length>1?ib('prev','ChevronLeft','上一张','pg prev',23)+ib('next','ChevronRight','下一张','pg next',23):''}
+ <div class="film">${arr.slice(Math.max(0,Math.min(ix-3,arr.length-7)),Math.max(0,Math.min(ix-3,arr.length-7))+7).map(t=>act('view:'+t.id,'<img alt="" src="'+t.src+'">','frame '+(t.id===n?'current':''),'查看'+t.name)).join('')}</div>
+ <div class="photoactions">${act('zoom',icon('ZoomIn',19)+'放大','zbtn')}${photoCache.has(n)?act('revert',icon(n>48?'Trash2':'Undo2',17)+(n>48?'移除':'恢复原图'),'rvbtn'):''}${act('replace',icon('Replace',18)+'替换图片','replace')}</div>`,'viewer')
+ const stage=$('#stage')
+ let x=0,y=0
+ stage.ontouchstart=e=>{if(e.touches.length===1){x=e.touches[0].clientX;y=e.touches[0].clientY}else x=null}
+ stage.ontouchend=e=>{if(zoom!==1||x==null||e.touches.length||window.visualViewport?.scale>1.02)return;let a=e.changedTouches[0],dx=x-a.clientX;if(Math.abs(dx)>55&&Math.abs(a.clientY-y)<35)move(dx>0?1:-1)}
+ stage.ondblclick=toggleZoom
+}
+function move(step){let a=roster(),j=a.findIndex(x=>x.id===viewer);openPic(a[(j+a.length+step)%a.length].id)}
+function toggleZoom(){
+ zoom=zoom===1?2.4:1
+ const area=$('#stage'),c=$('.canvas')
+ c.style.width=c.style.height=zoom*100+'%'
+ c.classList.toggle('big',zoom!==1)
+ sheet.classList.toggle('reading',zoom!==1)
+ area.scrollTo((area.scrollWidth-area.clientWidth)/2,(area.scrollHeight-area.clientHeight)/2)
+ $('.zbtn').innerHTML=icon(zoom===1?'ZoomIn':'ZoomOut',19)+(zoom===1?'放大':'还原')
+}
+function choosePhoto(replacing){
+ editingPhoto=replacing?viewer:null
+ const input=$('#photoInput');input.value='';input.click()
+}
+let tempURL
+$('#photoInput').onchange=async e=>{
+ const f=e.target.files[0];if(!f)return
+ let bad=msg=>{wrap('未能打开图片',`<p>${msg}</p>`,act('close','知道了','primary'))}
+ if(!/^image\/(jpeg|png|webp|avif|heic)$/.test(f.type)||f.size>20*1024*1024||!f.size)return bad('请选用 20 MB 内的 JPG、PNG、WebP 等图片。')
+ if(tempURL)URL.revokeObjectURL(tempURL)
+ tempURL=URL.createObjectURL(f);let img=new Image();img.src=tempURL
+ try{await img.decode()}catch{return bad('浏览器无法显示这张图，请尝试 JPG 或 PNG。')}
+ const old=editingPhoto?media(editingPhoto):null
+ const title=old?old.name:f.name.replace(/\.[^.]*$/,'').slice(0,35),place=old?old.room:(room==='全部'?'客餐厅':room)
+ const body=old?`<p class="muted imgsubject">${esc(old.room)}　/　${esc(old.name)}</p><div class="compare"><figure><img data-image="${old.id}" alt="原图"><figcaption>当前图片</figcaption></figure><span>${icon('ArrowRight',17)}</span><figure><img src="${tempURL}" alt="新图"><figcaption>新图片</figcaption></figure></div>`:
+ `<img src="${tempURL}" alt="预览上传图片" class="pickedphoto"><label>图片名称<input id="photoName" maxlength="36" value="${esc(title)}"></label><label>所属空间<select id="photoRoom">${rooms.slice(1).map(r=>`<option ${r===place?'selected':''}>${r}</option>`).join('')}</select></label>`
+ wrap(old?'替换设计图':'上传设计图',body+`<p class="picnote">${icon('LockKeyhole',16)}${old?'保留原来的分类和位置。':'保存后可在所选空间中找到。'}拿到链接的人都可查看。</p>`,okbar(old?'确认替换':'保存图片','savephoto'),'photoform')
+}
+function revert(){
+ wrap(viewer>48?'移除这张图？':'恢复初始设计图？',`<p>共享的「${esc(media(viewer).name)}」${viewer>48?'将从图库移除。':'会换回初始版本。'}</p>`,okbar('确认','revertok'))
+}
+
+function nav(i){
+ tab=i;detail=false;render();scrollTo(0,0)
+}
+let oldScroll=0
+function select(g){
+ if(!detail)oldScroll=window.scrollY
+ tab=0;active=g;detail=true;render();scrollTo(0,0)
+}
+function saveURL(url,name){
+ let a=document.createElement('a');a.href=url;a.download=name;a.rel='noopener';document.body.append(a);a.click();a.remove()
+}
+function doAction(action,el){
+ if(writing)return
+ const [k,id]=action.split(':')
+ switch(k){
+  case 'tab':nav(+id);break
+  case 'cat':select(+id);break
+  case 'back':detail=false;render();scrollTo(0,oldScroll);break
+  case 'filter':room=id;let sx=$('.filters').scrollLeft;render();$('.filters').scrollLeft=sx;break
+  case 'view':openPic(+id);break
+  case 'prev':move(-1);break
+  case 'next':move(1);break
+  case 'zoom':toggleZoom();break
+  case 'upload':choosePhoto(false);break
+  case 'replace':choosePhoto(true);break
+  case 'revert':revert();break
+  case 'revertok':changePhoto(true);break
+  case 'savephoto':changePhoto();break
+  case 'download':downloadPhoto();break
+  case 'close':close();break
+  default:budgetAction(k,id,el)
+ }
+}
+sheet.addEventListener('close',()=>{if(hasNew&&!writing)pull()});
+sheet.addEventListener('cancel',e=>{e.preventDefault();close()})
+sheet.addEventListener('click',e=>{if(e.target===sheet){let b=sheet.getBoundingClientRect();if(e.clientX<b.left||e.clientX>b.right||e.clientY<b.top||e.clientY>b.bottom)close()}})
+document.addEventListener('click',e=>{const el=e.target.closest('[data-do]');if(el)doAction(el.dataset.do,el)})
+document.addEventListener('keydown',e=>{if(sheet.open&&sheet.classList.contains('viewer')){if(e.key==='ArrowLeft')move(-1);if(e.key==='ArrowRight')move(1)}})
+mobile.addEventListener('change',()=>{if(!sheet.open)render()})
+function input(name,title,value,unit='',kind='num',extra=''){
+ const num=kind==='num'
+ return `<label class="inp ${extra}"><span>${title}</span><span class="field"><input data-in="${name}" aria-label="${title}" autocomplete="off" value="${esc(value)}" ${num?'inputmode="decimal" maxlength="11"':'maxlength="36"'}>${unit?`<em>${esc(unit)}</em>`:''}</span></label>`
+}
+function adjust(kind,id=''){
+ session=kind;draft=clone(data);picks=[]
+ let title='',fields='',help='',row,lead='',cab=false
+ if(kind==='rate'){
+  title='修改定制单价';row=draft
+  fields=input('rate','投影单价',data.rate,'元 / ㎡','num','big')
+  help='统一应用到 '+data.cabs.length+' 项柜体，投影面积共 '+fmt(rec(data).area)+' ㎡。'
+  if(data.deals.find(o=>o.id===19).on) help+=' 已开启定制比价，采用较低单价。'
+ }else if(kind==='reserve'){
+  title='调整备用金';row=draft
+  fields=input('reserve','备用金比例',data.reserve,'%','num','big');help='按硬装直接费用预留。填 0 就不计备用金。'
+ }else if(kind==='deal'){
+  title='修改省钱项';row=draft.deals.find(o=>o.id===+id)
+  const hit=rec(data).offers.find(o=>o.id===+id)
+  lead=`<div class="subheading">${esc(row.n)}</div>`
+  fields=`<div class="inrow">${row.count!==null?input('count','采用数量',row.count,row.u):''}${input('price',id==='17'?'工具耗材总价':'替代单价',row.price,id==='17'?'元':'元/'+row.u)}${row.id===19?'':input('extra','额外费用',row.extra,'元')}</div><label class="adopt"><input type="checkbox" id="on" ${row.on?'checked':''}>计入省钱清单</label>`
+  help=esc(row.t)+' 当前比较 '+fmt(hit.q)+' '+esc(row.u)+'。'
+ }else{
+  cab=kind==='add'?active===0:id.startsWith('b')
+  const bag=cab?draft.cabs:draft.items
+  if(kind==='add'){
+   row=cab?{id:'b'+Date.now(),n:'',w:1,h:2.4,q:1,t:''}:{id:'i'+Date.now(),n:'',g:active,u:'项',q:1,p:0,t:''}
+   bag.push(row)
+  }else row=bag.find(x=>x.id===id)
+  title=kind==='add'?(cab?'新增柜体':'新增项目'):cab?'编辑柜体':'编辑施工项目'
+  fields=input('n','项目名称',row.n,'','text')+`<div class="inrow">${cab?
+  input('w','宽度',row.w,'米')+input('h','高度',row.h,'米')+input('q','组数',row.q,'组'):
+  input('q','工程量',row.q,'')+input('u','单位',row.u,'','text','unit')+input('p','单价',row.p,'元')}</div>`
+  fields+=`<label class="inp"><span>费用说明</span><textarea data-in="t" rows="2" maxlength="250">${esc(row.t)}</textarea></label>`
+  help=cab?'组数填 0 即可不计入本项。':'数量填 0 即可暂不计入预算。'
+  const hit=rec(data).offers.find(o=>o.item===row.id&&o.on)
+  if(hit)help='已选「'+esc(hit.n)+'」，保存时按较低价格计算。'
+ }
+ wrap(title,lead+`<div class="formset">${fields}</div><p class="fieldhint">${help}</p><div class="trial" id="trial"></div>`,okbar(kind==='add'?'保存项目':'保存修改'),'editor')
+ const apply=()=>{let error=''
+  sheet.querySelectorAll('[data-in]').forEach(field=>{
+   const name=field.dataset.in,s=field.value.trim(),numeric=!['n','u','t'].includes(name)
+   let ok=true
+   if(numeric){
+    let normal=s.replace(/，/g,',').replace(/。/g,'.')
+    if(/^(\d{1,3})(,\d{3})+(\.\d{1,2})?$/.test(normal))normal=normal.replaceAll(',','')
+    ok=/^(\d+(\.\d{0,2})?|\.\d{1,2})$/.test(normal)&&Number(normal)<=9999999
+    if(name==='reserve'&&+normal>100)ok=false
+    if((cab&&name==='q'||name==='count')&&!Number.isInteger(+normal))ok=false
+    if(!ok)error=name==='reserve'?'比例须在 0 至 100 之间。':'请填非负数，最多两位小数。组数和点数用整数。'
+    if(ok)row[name]=Number(normal)
+   }else{
+    ok=name==='t'||s.length>0
+    if(!ok)error='请填写项目名称和计量单位。'
+    if(ok)row[name]=s
+   }
+   field.setAttribute('aria-invalid',String(!ok))
+  })
+  if(kind==='deal')row.on=$('#on').checked
+  if(!error&&!check(draft))error='金额超出范围，请检查工程量或单价。'
+  if(!error&&kind==='deal'&&row.count!==null&&row.count>draft.items.find(o=>o.id===row.item).q)error='采用数量不能超过工程量。'
+  const tr=$('#trial')
+  $('#err').textContent=error;sheet.querySelector('[data-do=apply]').disabled=!!error
+  if(error){tr.innerHTML='<p class="muted">填写完成后显示新预算。</p>';return}
+  let a=rec(data),b=rec(draft)
+  const delta=round(b.total-a.total,2)
+  let label='本项计入',before=a.net[row.id]??0,after=b.net[row.id]
+  if(kind==='rate'){label='全屋定制';before=a.net.cab;after=b.net.cab}
+  else if(kind==='reserve'){label='备用金';before=a.reserve;after=b.reserve}
+  else if(kind==='deal'){label='本项省下';before=a.offers.find(x=>x.id===row.id);before=before.on?before.cut:0;let o=b.offers.find(x=>x.id===row.id);after=o.on?o.cut:0}
+  else if(cab){before=a.cabs.find(o=>o.id===row.id)?.amt||0;after=b.cabs.find(o=>o.id===row.id).amt}
+  const line=(name,x,y)=>`<div class="recalc"><span>${name}</span><span class="num">${cash(x)}</span>${icon('ArrowRight',15)}<strong class="num">${cash(y)}</strong></div>`
+  tr.innerHTML=`<h3>修改预览</h3>${line(label,before,after)}${line('总预算',a.total,b.total)}<div class="change"><span>含备用金</span><b class="${delta>0?'rise':'green'}">${delta===0?'总预算不变':(delta>0?'多支出 ':'少支出 ')+cash(Math.abs(delta))}</b></div>`
+  picks=[kind==='rate'?'定制单价 '+fmt(data.rate)+' → '+fmt(row.rate)+' 元/㎡':kind==='reserve'?'备用金 '+fmt(data.reserve)+'% → '+fmt(row.reserve)+'%':(kind==='add'?'新增':'修改')+' · '+row.n]
+ }
+ sheet.oninput=apply
+ apply()
+ if(kind==='add'){$('#err').textContent='';sheet.querySelector('input').setAttribute('aria-invalid','false')}
+}
+function finder(){
+ wrap('查找项目',`<div class="searchbox">${icon('Search',19)}<input type="search" aria-label="搜索预算项目" placeholder="如铺贴、插座、洗烘" maxlength="40"></div><div id="results"></div>`,'','finder')
+ const input=$('.searchbox input'),s=rec(data)
+ const run=()=>{
+  const query=input.value.trim().toLowerCase()
+  let matched=s.cats.flatMap(g=>g.rows.filter(r=>(r.n+' '+r.t+' '+g.name).toLowerCase().includes(query)).map(r=>act('item:'+r.id,`<div>${esc(r.n)}<small>${g.name}</small></div>${money(r.amt)}${icon('ChevronRight',15)}`,'match')))
+  $('#results').innerHTML=matched.length?matched.join(''):'<p class="note">暂无匹配项目，请试试其他名称。</p>'
+ }
+ input.oninput=run;run();input.focus()
+}
+$('#backupInput').onchange=async e=>{
+ let f=e.target.files[0];if(!f)return
+ try{
+  if(f.size>1e6)throw Error()
+  let a=JSON.parse(await f.text());if(!check(a))throw Error()
+  draft=a;picks=['导入预算文件']
+  wrap('确认导入预算？',`<p class="note">总预算将从 ${cash(rec(data).total)} 调整为 ${cash(rec(a).total)}。已保存的设计图不受影响。</p>`,okbar('确认导入'))
+ }catch{warn('无法识别文件，请选择刚才导出的预算 JSON。')}
+}
+function budgetAction(k,id,el){
+ switch(k){
+ case 'rate':case 'item':case 'deal':case 'add':case 'reserve':adjust(k,id);break
+ case 'search':finder();break
+ case 'apply':if(draft)commit(draft,picks[0]);break
+ case 'toggle':{let d=clone(data);const v=d.deals.find(x=>x.id===+id);v.on=!v.on;commit(d,(v.on?'采用':'取消')+' · '+v.n);break}
+ case 'undo':askUndo();break
+ case 'confirmundo':undoLatest();break
+ case 'backup':backup();break
+ case 'downloadjson':{let url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));saveURL(url,'装修手账-预算-'+new Date().toISOString().slice(0,10)+'.json');setTimeout(()=>URL.revokeObjectURL(url),12000);close();break}
+ case 'loadjson':$('#backupInput').value='';$('#backupInput').click();break
+ case 'print':close();printLedger();break
+ case 'reset':resetPanel();break
+ case 'resetpick':doReset(id);break
+ case 'sync':case 'latest':close();pull(true);break
+ case 'share':copyLink();break
+ }
+}
+function printLedger(){
+ let s=rec(data),paper=document.createElement('article');paper.id='print'
+ paper.innerHTML=`<h1>${esc(project.title)} ${esc(project.model)} · 硬装预算</h1><p>约 94 ㎡　/　开放式厨房　/　全屋定制及中央空调</p><h2>含备用金总计 ${cash(s.total)}</h2><p>直接费用 ${cash(s.direct)}　·　备用金 ${fmt(data.reserve)}%　${cash(s.reserve)}　·　已省 ${cash(s.saved)}</p><div class="prlist">${s.cats.map(g=>`<div>${g.name}<b>${cash(g.value)}</b></div>`).join('')}</div><p>已含施工和材料。已封窗，家具、软装和后购电器未计。金额以复尺及书面报价为准。</p>
+ ${s.cats.map(g=>`<section><h2>${g.name}　${cash(g.value)}</h2>${g.rows.map(o=>`<div class="pritem"><span>${esc(o.n)}</span><span>${g.id===0?fmt(o.w)+' × '+fmt(o.h)+' 米 × '+o.q+' 组 · '+fmt(o.area)+' ㎡ × '+fmt(s.unit):fmt(o.q)+' '+esc(o.u)+' × '+fmt(o.p)+' 元'+(o.amt<o.base?' · 省 '+fmt(round(o.base-o.amt,2)):'')}</span><b>${cash(o.amt)}</b></div>`).join('')}</section>`).join('')}`
+ document.getElementById('print')?.remove();document.body.append(paper);window.print()
+}
+
+
+
+let store,initial,groups,originals,project,revision='none',loading,writing=false,opened=false,ready=false
+let album=[],latestSeen='',hasNew=false
+const images=new Map(), extTypes=['image/jpeg','image/png','image/webp','image/avif','image/heic']
+function statusMsg(){
+ return writing?'保存中':hasNew?'有更新':!ready?'连接中':ok?'已同步':'同步失败'
+}
+function cloudMark(){
+ return icon(!ok?'CloudOff':writing||!ready?'CloudUpload':hasNew?'RefreshCw':'CloudCheck',17)+'<span>'+statusMsg()+'</span>'
+}
+function cloudStatus(){
+ const el=root.querySelector('.status')
+ if(el){el.innerHTML=cloudMark();el.classList.toggle('rise',!ok||hasNew)}
+ document.body.classList.toggle('writing',writing)
+}
+function header(){
+ return `<header><div class="headwrap"><div class="brand">${logo()}<span>${esc(project.title)} <strong>${esc(project.model)}</strong></span></div>
+ <nav class="topnav">${tabs()}</nav>
+ <div class="headtools">${act('sync',cloudMark(),'status '+(ok?'':'rise'),'刷新共享数据')}${act('reset',icon('RotateCcw',16)+'重置','quickreset','一键重置')}${act('backup',icon('Ellipsis',20)+'<span class="desk">更多</span>','backup','分享与备份')}</div></div></header>`
+}
+function validAlbum(a){
+ const ids=new Set()
+ if(!Array.isArray(a)||a.length>360)return false
+ for(const item of a){
+  if(!item||!Number.isSafeInteger(item.id)||item.id<1||ids.has(item.id)||typeof item.name!=='string'||!item.name.trim()||item.name.length>80||!rooms.includes(item.room)||item.room==='全部'||!extTypes.includes(item.type)||typeof item.ref!=='string'||!/^[0-9a-f]{32}$/.test(item.ref))return false
+  ids.add(item.id)
+ }
+ return true
+}
+function validState(s){
+ return s&&check(s.data)&&validAlbum(s.album)&&Array.isArray(s.changes)&&s.changes.length<=20&&s.changes.every(c=>c&&Number.isSafeInteger(c.at)&&typeof c.title==='string'&&c.title.length<=350&&Number.isFinite(c.from)&&Number.isFinite(c.to)&&check(c.prev)&&validAlbum(c.photos))
+}
+function install(state,version){
+ if(!validState(state))throw Error('invalid')
+ data=state.data;changes=state.changes;album=state.album
+ revision=version;photoCache=new Map(album.map(p=>[p.id,p]))
+ ready=true;ok=true;hasNew=false
+ render()
+}
+async function pull(force=false){
+ if(!opened||writing)return
+ if(loading)return loading
+ const startRevision=revision
+ const run=async()=>{
+  try{
+   const delta=await store.read(startRevision)
+   if(writing||revision!==startRevision)return
+   if(delta&&sheet.open){hasNew=true;return}
+   if(delta){
+    install(delta.state||{data:initial,changes:[],album:[]},delta.version)
+    if(latestSeen)notify('已收到其他设备的修改')
+   }
+   ok=true;ready=true
+   latestSeen=Date.now()
+   if(force&&!delta)notify('已是最新版本')
+  }catch(e){
+   if(!writing&&revision===startRevision){
+    if(ok||force)notify('暂时无法同步，请检查网络后重试',true)
+    ok=false;ready=true
+   }
+  }finally{cloudStatus()}
+ }
+ loading=run();try{await loading}finally{loading=null}
+}
+function conflict(){
+ hasNew=true
+ wrap('其他设备刚刚保存了改动',`<p class="note">这次修改没有写入。请先查看最新内容，再修改需要的项目。对方的版本不会被覆盖。</p>`,act('latest','查看最新版本','primary'))
+}
+async function transact(next,title,options={}){
+ if(writing)return
+ if(hasNew)return conflict()
+ if(!ready)return warn('正在读取共享记录，请稍后再保存。')
+ if(!ok){await pull(false);if(!ok)return warn('尚未连接到共享服务，改动未保存。请检查网络后重试。');if(hasNew)return conflict();if(writing)return}
+ if(!check(next))return warn('请检查金额、数量和单位。')
+ const previous=revision
+ writing=true;cloudStatus()
+ try{
+   const nextAlbum=options.photoUpdate?await options.photoUpdate():album
+   const change={title,at:Date.now(),prev:data,photos:album,from:rec(data).total,to:rec(next).total}
+   const log=options.undo?changes.slice(1):[change,...changes].slice(0,20)
+   let state={data:next,album:nextAlbum,changes:log}
+   if(!validState(state))throw Error('invalid')
+   while(log.length>1&&new Blob([JSON.stringify(state)]).size>1930000)log.pop()
+   const newTag=await store.save(previous,state)
+   if(options.reset){room='全部';detail=false;tab=options.reset==='photos'?2:0}
+   if(options.room&&room!=='全部')room=options.room
+   session="saved";close();install(state,newTag);latestSeen=Date.now()
+   if(options.reset)scrollTo(0,0)
+   notify(options.message||'已保存，其他设备会同步更新')
+   if(tempURL){URL.revokeObjectURL(tempURL);tempURL=null}
+ }catch(e){
+   if(e.status===409){conflict();return}
+   let message='保存未确认，请检查网络后重试。'
+   if(e.status===507)message='共享图库已达到容量上限，请联系管理者。'
+   else if(e.status===413||e.message==='capacity')message='内容太大，请缩小图片或分次保存。'
+   else if(e.message==='invalid')message='项目或图片信息不完整，请检查后再试。'
+   else ok=false
+   if(sheet.open)warn(message);else notify(message,true)
+ }finally{writing=false;cloudStatus()}
+}
+function commit(d,title){return transact(d,title)}
+function undoLatest(){
+ const c=changes[0];if(!c)return
+ return transact(c.prev,'撤销',{undo:true,photoUpdate:async()=>c.photos,message:'已撤销，并同步到共享手账'})
+}
+function resetPanel(){
+ const origin=rec(initial),now=rec(data)
+ const changed=album.filter(p=>p.id<=48).length,added=album.length-changed
+ wrap('一键重置',`<p class="note">选择要恢复的内容。确认后所有人都会看到变化，可从「记录」撤销。</p>
+ <div class="resetinfo"><strong>硬装总预算</strong><span class="num">${cash(now.total)} → ${cash(origin.total)}</span></div>
+ <div class="resetinfo"><strong>设计图库</strong><span>原图 ${originals.length} 张 · 新增 ${added} · 替换 ${changed}</span></div>
+ <div class="resetchoices">
+ ${act('resetpick:budget',icon('Calculator',21)+'只重置预算','second')}
+ ${act('resetpick:photos',icon('Images',21)+'只重置设计图','second')}
+ </div>`,act('close','取消','second')+act('resetpick:all',icon('RotateCcw',18)+'全部重置','primary'))
+}
+function doReset(scope){
+ const label=scope==='budget'?'重置预算':scope==='photos'?'重置设计图':'全部重置'
+ if((scope==='photos'||JSON.stringify(data)===JSON.stringify(initial))&&(scope==='budget'||!album.length)){
+   close();notify('所选内容已经是初始版本');return
+ }
+ transact(scope==='photos'?data:clone(initial),label,{reset:scope,photoUpdate:async()=>scope==='budget'?album:[],message:'已恢复初始内容，可从「记录」撤销'})
+}
+function askUndo(){
+ let c=changes[0];if(!c)return
+ wrap('撤销上次修改？',`<p>撤销「${esc(c.title)}」，预算和设计图将恢复到该次操作前的版本。所有人都会看到这一变化。</p>`,okbar('确认撤销','confirmundo'))
+}
+
+const pendingImages=new Map()
+function cacheId(p,full){return p.ref?'shared-'+p.ref:(full?'img-':'small-')+p.id}
+async function fetchPhoto(p,full=true){
+ const cache=cacheId(p,full)
+ if(images.has(cache))return images.get(cache)
+ if(pendingImages.has(cache))return pendingImages.get(cache)
+ const run=async()=>{
+  try{
+   const bytes=p.ref?await store.file(p.ref):await store.staticData(cache)
+   const type=full||p.ref?p.type:'image/webp'
+   const url=URL.createObjectURL(new Blob([bytes],{type}))
+   images.set(cache,url)
+   return url
+  }finally{pendingImages.delete(cache)}
+ }
+ const task=run()
+ pendingImages.set(cache,task);return task
+}
+async function attachPhoto(img){
+ if(!img.isConnected)return
+ const p=media(+img.dataset.image);if(!p)return
+ const full=!!img.closest('.canvas,.compare')
+ let low=images.get(cacheId(p,false))
+ if(low)img.src=low
+ try{
+  let src=await fetchPhoto(p,full)
+  if(img.isConnected){img.src=src;img.classList.remove('imgfail')}
+ }catch{
+  if(!img.isConnected)return
+  img.alt='图片加载失败，点此重试'
+  img.classList.add('imgfail')
+  img.onclick=e=>{e.stopPropagation();img.onclick=null;attachPhoto(img)}
+ }
+}
+const lazy=new IntersectionObserver(entries=>entries.forEach(e=>{if(e.isIntersecting){lazy.unobserve(e.target);attachPhoto(e.target)}}),{rootMargin:'200px 0px'})
+function mount(el){
+ if(el===root)lazy.disconnect()
+ el.querySelectorAll('img[data-image]').forEach(img=>{
+  const p=media(+img.dataset.image)
+  const src=p&&images.get(cacheId(p,!!img.closest('.canvas,.compare')))
+  if(src)img.src=src
+  else if(el===sheet||img.closest('.cover'))attachPhoto(img)
+  else lazy.observe(img)
+ })
+}
+async function downloadPhoto(){
+ const m=media(viewer)
+ try{const uri=await fetchPhoto(m);saveURL(uri,lab(m.id)+'-'+m.name+'.'+(m.type==='image/jpeg'?'jpg':m.type.slice(6)))}
+ catch{notify('下载失败，请重试',true)}
+}
+async function changePhoto(erase=false){
+ const id=erase?viewer:editingPhoto||Date.now(),old=media(id)
+ const file=$('#photoInput').files[0]
+ const name=old?old.name:$('#photoName').value.trim()
+ if(!erase&&(!file||!name))return warn('请选择图片并填写名称。')
+ const place=old?old.room:$('#photoRoom').value
+ const label=erase?(id>48?'移除':'恢复原图'):old?'替换':'添加'
+ const photoUpdate=async()=>{
+   const list=album.filter(p=>p.id!==id)
+   if(erase)return list
+   const ref=await store.upload(file)
+   images.set('shared-'+ref,URL.createObjectURL(file))
+   list.push({id,room:place,name,ref,type:file.type,plan:old?.plan||false})
+   return list
+ }
+ return transact(data,label+' · '+name,{photoUpdate,room:place,message:'图库已保存并同步'})
+}
+function backup(){
+ wrap('分享与备份',`<p class="note">用同一条完整链接打开，手机和电脑会同步。拿到链接的人都能修改预算、替换图片或重置手账。</p>
+ ${act('share',icon('Link2',21)+'复制共享编辑链接 '+icon('Copy',17),'backuprow')}
+ ${act('sync',icon('CloudCheck',21)+'刷新共享数据 <i>'+statusMsg()+'</i>','backuprow')}
+ ${act('downloadjson',icon('FileDown',21)+'导出可编辑预算 <i>JSON</i>','backuprow')}
+ ${act('loadjson',icon('FileUp',21)+'导入预算备份 '+icon('ChevronRight',16),'backuprow')}
+ ${act('print',icon('Printer',21)+'打印预算或另存为 PDF '+icon('ChevronRight',16),'backuprow')}
+ ${act('reset',icon('RotateCcw',21)+'一键重置 '+icon('ChevronRight',16),'backuprow')}
+ <p class="note">预算备份含省钱选项。图片可在「设计图」中逐张下载。</p>`)
+}
+async function copyLink(){
+ try{await navigator.clipboard.writeText(location.href);close();notify('已复制共享链接，请只发给共同编辑的人')}
+ catch{
+  wrap('复制共享链接','<p class="note">长按下方链接，全选复制。收到的人可以共同编辑。</p><textarea readonly id="sharebox"></textarea>')
+  $('#sharebox').value=location.href;$('#sharebox').select()
+ }
+}
+function gate(message){
+ $('#message').textContent=message;$('#enter').hidden=false
+ const join=()=>{
+  const value=$('#invite').value.trim().split('#').pop().replace(/^s=/,'')
+  if(!/^[\w-]{32}$/.test(value)){$('#message').textContent='请复制完整链接，包含 # 后的内容。';return}
+  location.replace(location.pathname+'#'+value)
+  location.reload()
+ }
+ $('#join').onclick=join;$('#invite').onkeydown=e=>{if(e.key==='Enter')join()}
+}
+async function start(){
+ const code=location.hash.slice(1).replace(/^s=/,'')
+ if(!code){gate('输入完整的分享链接即可查看和编辑。');return}
+ if(!window.isSecureContext||!crypto.subtle){gate('请使用系统浏览器，通过 HTTPS 打开共享链接。');return}
+ try{
+   store=await createStore(code)
+   const raw=await store.initial()
+   initial=raw.initial;groups=raw.groups;originals=raw.originals;project={title:raw.title,model:raw.model}
+   if(!check(initial)||originals.length!==48)throw Error('initial')
+   document.title=project.title+' '+project.model+' · 装修手账'
+   data=clone(initial);opened=true
+   render();await pull()
+ }catch(e){
+  if($('#message'))gate(e.name==='OperationError'||e.message==='invite'?'共享链接不完整或已失效，请核对。':'原始数据暂时无法加载，请稍后刷新。')
+  else throw e
+ }
+}
+window.addEventListener('hashchange',()=>location.reload())
+window.addEventListener('online',()=>pull())
+window.addEventListener('offline',()=>{ok=false;cloudStatus()})
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&opened&&!sheet.open)pull()})
+window.addEventListener('pageshow',e=>{if(e.persisted)pull()})
+window.addEventListener('focus',()=>{if(opened&&!sheet.open&&Date.now()-latestSeen>4000)pull()})
+setInterval(()=>{if(!document.hidden&&!sheet.open&&opened&&!writing)pull()},10500)
+start()
