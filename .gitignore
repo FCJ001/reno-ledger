@@ -1,0 +1,14 @@
+.DS_Store
+.env*
+*.webloc
+*.url
+*.png
+*.jpg
+*.jpeg
+*.webp
+*.pdf
+*.xlsx
+*.json
+*.bak
+private/
+node_modules/
