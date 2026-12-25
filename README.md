@@ -5,6 +5,8 @@
 - 在预算中修改工程量、单价、柜体投影尺寸和备用金，保存前预览总额变化。
 - 根据实际情况选择省钱项目。原价更低时按原价计入。
 - 设计图可按房间浏览、放大、添加、替换或恢复原图。
+- 图号对应全屋图册页码。同一页的多个视角可分别下载。部分效果图与尺寸图可直接切换，图示尺寸请按完成面复核。
+- 更新图册后，你替换过的照片仍会优先显示。点「查看方案原图」可对照新版，预览和下载不会改动共享内容。
 - 「重置」可只还原预算、只还原图库，或还原两者。所有参与者都会看到变更。
 - 「记录」按时间倒序展示保存成功的全部操作。点开查看字段变动，继续向前翻页，或点「导出全部」保存 CSV。重置、撤销均会追加记录。支持逐次撤销最近最多 20 步，历史查看独立于撤销范围。旧版本已移除的历史无法补录。共用链接不区分人员身份。
 - 手机返回键支持返回上一层页面或关闭弹窗，在最初打开的首页上遵循浏览器正常返回行为。
@@ -26,4 +28,9 @@ GitHub Pages 只托管前端和加密的初始资料。邀请信息放在链接�
 
 在项目根目录运行 `node build.mjs`。脚本从 `shell.html`、样式、脚本和两份已加密的首屏资料生成带脚本哈希校验的 `index.html`。改动源文件后请一起更新生成文件。
 
+更新图册时保留原图 ID，用加密目录里的页码和排序控制显示。更换图片须同时生成带相同版本后缀的加密原图和缩略图，并把 `storage.js` 的 `baseId` 指向新目录。不要复用旧文件名或清空离线数据库。已打开的页面可以在保存修改后联网刷新。
+
 重置会保留历史记录。请勿把邀请链接、明文备份、照片或访问凭据提交到仓库。
+
+## Gallery and booklet
+The encrypted catalog keeps stable image IDs and folios, including paired cabinet views. The optional book is an encrypted asset fetched only on demand. Keep the versioned hero thumbnail in build.mjs in sync with the catalog. Do not add plaintext assets, invite links or snapshots to this repository.

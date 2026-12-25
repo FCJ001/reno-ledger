@@ -1,4 +1,5 @@
 const host = 'https://reno-ledger-sync-k8m45q.twinklinggeode512.chatgpt.site'
+export const baseId='base-9a71'
 
 const enc = new TextEncoder(), dec = new TextDecoder()
 export const hex = b => Array.from(new Uint8Array(b),n=>n.toString(16).padStart(2,'0')).join('')
@@ -74,7 +75,7 @@ export async function createStore(code){
    if(typeof embedded!=='undefined'&&Object.hasOwn(embedded,name)){
     return unlock(name,Uint8Array.from(atob(embedded[name]),v=>v.charCodeAt(0)))
    }
-   return unlock(name,await request('./sealed/'+name+'.bin',{cache:'force-cache'},35000))
+   return unlock(name,await request('./sealed/'+name+'.bin',{cache:'force-cache'},name.startsWith('book-')?180000:35000))
  }
  async function read(revision){
   const buf=new Uint8Array(await api('read/'+revision))
@@ -163,5 +164,5 @@ export async function createStore(code){
   device(key,bytes).catch(()=>{})
   return opened
  }
- return {initial:async()=>JSON.parse(dec.decode(await staticData('base'))),previous,remember,read,save,upload,file,staticData}
+ return {initial:async()=>JSON.parse(dec.decode(await staticData(baseId))),previous,remember,read,save,upload,file,staticData}
 }

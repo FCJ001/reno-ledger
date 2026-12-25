@@ -52,7 +52,7 @@ function describeChange(change,next,photos){
   const a=oldImages.get(id),b=newImages.get(id)
   if(a?.ref===b?.ref)continue
   const name=(b||a).name
-  const base=id<=48?'初始图片':'无'
+  const base=originals.has(id)?'初始图片':'无'
   const caption=p=>p?p.room+' · '+p.name:base
   add('设计图 · '+name,caption(a),a&&b&&caption(a)===caption(b)?'换为另一张图片':caption(b))
  }

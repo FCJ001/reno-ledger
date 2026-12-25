@@ -2,9 +2,10 @@
 import {readFileSync,writeFileSync} from 'node:fs'
 import {createHash} from 'node:crypto'
 import {Script} from 'node:vm'
+import {baseId} from './storage.js'
 const read=file=>readFileSync(new URL(file,import.meta.url),'utf8').replaceAll('\r\n','\n')
 const base64=file=>readFileSync(new URL(file,import.meta.url)).toString('base64')
-const inline=Object.fromEntries(['base','small-7'].map(id=>[id,base64('sealed/'+id+'.bin')]))
+const inline=Object.fromEntries([baseId,'small-7-a63c60566d4b'].map(id=>[id,base64('sealed/'+id+'.bin')]))
 const sources=['storage.js','icons.js','journal.js','main.js'].map(name=>read(name)
  .replace(/^import .*?;$/gm,'').replace(/^export /gm,'')).join('\n;\n')
 const code='(()=>{\n"use strict";\nconst embedded='+JSON.stringify(inline)+';\n'+sources+'\n})();'

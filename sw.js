@@ -1,7 +1,13 @@
+// Gallery revision 9a71.
 // Only the generic app and sealed originals are cacheable. Never store cloud requests.
 const scope=self.registration.scope, cacheName='reno-ledger-shell-v1'
 self.addEventListener('install',event=>event.waitUntil(self.skipWaiting()))
-self.addEventListener('activate',event=>event.waitUntil(self.clients.claim()))
+self.addEventListener('activate',event=>event.waitUntil(Promise.all([
+ self.clients.claim(),
+ // Upgrade the offline shell without clearing previously viewed images
+ // or interrupting an open edit on an older page.
+ caches.open(cacheName).then(c=>page(c,scope,'no-cache')).catch(()=>{})
+])))
 async function page(cache,url,mode){
  const res=await fetch(url,{cache:mode,credentials:'omit',redirect:'error'})
  if(res.ok&&res.headers.get('content-type')?.includes('text/html')){
@@ -31,15 +37,13 @@ self.addEventListener('fetch',event=>{
   const saved=cache.then(c=>c.match(scope))
   const fresh=cache.then(c=>page(c,req.url.split('#')[0],'no-cache'))
   event.waitUntil(fresh.then(()=>{},()=>{}))
-  // Reload or follow an explicit version link to request a fresh copy.
-  const explicit=req.cache==='reload'||req.cache==='no-cache'||new URL(req.url).searchParams.has('v')
+  // Also revalidate bookmarks and QR links without a version parameter.
   event.respondWith((async()=>{
    const cached=await saved
    if(!cached)return fresh
-   if(!explicit)return cached
-   return Promise.race([fresh.then(r=>r.ok?r:cached,()=>cached),new Promise(r=>setTimeout(()=>r(cached),1000))])
+   return Promise.race([fresh.then(r=>r.ok?r:cached,()=>cached),new Promise(r=>setTimeout(()=>r(cached),1800))])
   })().catch(()=>fetch(req)))
- }else if(/^sealed\/(img|small)-[0-9]+\.bin$/.test(path)){
+ }else if(/^sealed\/(img|small)-[0-9]+(?:-[a-f0-9]{12})?\.bin$/.test(path)){
   event.respondWith((async()=>{
    const cache=await caches.open(cacheName), old=await cache.match(req)
    if(old)return old

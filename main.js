@@ -63,7 +63,7 @@ function logo(){return document.querySelector('link[rel=icon]').href}
 function brand(){return `<div class="brand"><img class="logo" src="${logo()}" width="38" height="38" alt=""><span class="wordmark"><b>小加<i>和</i>小付</b><small>装修手账</small></span></div>`}
 function summary(s){
  let photo=media(7)
- return `<section class="hero"><div class="cover"><img alt="" data-image="${photo.id}"><div class="wash"></div><div class="cap"><div class="quiet">硬装总预算</div><div class="grand num ${fmt(s.total).length>8?'wide':''}"><span>¥</span>${fmt(s.total)}</div><div class="meta">约 94 ㎡<i></i>三室两厅<i></i>实用省钱</div></div></div>
+ return `<section class="hero"><div class="cover"><img alt="" data-image="${photo.id}"><div class="wash"></div><div class="cap"><div class="quiet">硬装总预算</div><div class="grand num ${fmt(s.total).length>8?'wide':''}"><span>¥</span>${fmt(s.total)}</div><div class="meta">${project.tags.map(esc).join('<i></i>')}</div></div></div>
  <div class="split"><div><div class="muted">硬装直接费用</div>${money(s.direct)}</div>${act('reserve',`<div class="muted">备用金 ${fmt(data.reserve)}% ${icon('Pencil',13)}</div>${money(s.reserve)}`,'reserve','调整备用金比例')}</div></section>
  ${act('tab:1',icon('HandCoins',21)+`<span>已选 ${s.active} 项，省下 <strong class="num">${cash(s.saved)}</strong></span><span class="push">省钱清单 ${icon('ChevronRight',15)}</span>`,'savingline')}`
 }
@@ -119,7 +119,11 @@ function overviewMini(s){
  return `<div class="paper sideinfo"><h3>预算构成</h3>${s.cats.slice(0,3).map(g=>act('cat:'+g.id,mark(g)+`<span>${g.name}</span>${money(g.value)}`,'minicat')).join('')}${act('tab:0','全部费用 '+icon('ArrowRight',16),'add')}</div>`
 }
 
-function media(n){let m=originals.find(k=>k.id===n);return photoCache.get(n)||m}
+function media(n){return photoCache.get(n)||originals.get(n)}
+function imageSource(img){
+ const id=+img.dataset.image
+ return img.hasAttribute('data-original')?originals.get(id):media(id)
+}
 function dialog(markup,mode=''){
  dialogHistory(mode);formChanged=false
  sheet.oninput=null; sheet.className=mode;sheet.innerHTML=markup
@@ -131,33 +135,44 @@ function wrap(title,content,foot='',mode=''){
 }
 function warn(msg){if($('#err')){$('#err').textContent=msg;$('#err').scrollIntoView({block:'nearest'})}else notify(msg,true)}
 function okbar(label='保存修改',key='apply'){return act('close','取消','second')+act(key,icon('Check',19)+label,'primary')}
-let files=[]
 const rooms=['全部','全屋','客餐厅','厨房','玄关','卧室','卫生间']
-const getPics= ()=>[...originals.map(t=>media(t.id)),...Array.from(photoCache.values()).filter(t=>t.id>48).sort((a,b)=>b.id-a.id)]
-const  pictureOrder=[1,2,3,4,7,8,10,11,24,25,36,34,46,47,39,43,45,48]
-const sortpic=p=>p.id<=4?p.id:p.id>48?4.5:pictureOrder.includes(p.id)?pictureOrder.indexOf(p.id)+1:p.id+50
-const roster=()=>getPics().filter(o=>room==='全部'||o.room===room).sort((a,b)=>sortpic(a)-sortpic(b))
-const lab=n=>n>48?'新增':String(n).padStart(2,'0')
+// Album edits store stable picture IDs. Keep collections out of the shared
+// room field so older devices can still read edits and pending drafts.
+let filters, pictureOrder
+const getPics=()=>[...Array.from(originals.keys(),media),...album.filter(t=>!originals.has(t.id)).sort((a,b)=>b.id-a.id)]
+const sortpic=p=>!originals.has(p.id)?4.5:pictureOrder.get(p.id)??(pictureOrder.size+p.id)
+const roster=()=>getPics().filter(o=>room==='全部'||o.room===room||originals.get(o.id)?.collection===room||(room==='柜体'&&originals.get(o.id)?.cabinet)).sort((a,b)=>sortpic(a)-sortpic(b))
+const lab=n=>originals.has(n)?originals.get(n).folio||String(n).padStart(2,'0'):'新增'
 function photoBtn(p){
- return act('view:'+p.id,`<div class="thumb ${p.plan?'drawing':''}"><img data-image="${p.id}" alt="" loading="lazy"><small>${photoCache.has(p.id)?p.id>48?'新增':'已替换':lab(p.id)}</small>${icon('Expand',15)}</div><div class="photoname"><span>${esc(p.name)}</span>${icon('ChevronRight',15)}</div>`,'photo','预览'+p.name)
+ return act('view:'+p.id,`<div class="thumb ${p.plan?'drawing':''}"><img data-image="${p.id}" alt="" loading="lazy"><small>${p.ref&&originals.has(p.id)?'已替换':lab(p.id)}</small>${icon('Expand',15)}</div><div class="photoname"><span>${esc(p.name)}</span>${icon('ChevronRight',15)}</div>`,'photo','预览'+p.name)
 }
 function gallery(){
- const all=getPics(),pics=roster(),hasPlans=['全部','全屋'].includes(room)
- const tabs=rooms.map(r=>act('filter:'+r,r,'filter '+(r===room?'picked':''))).join('')
+ const pics=roster(),hasPlans=['全部','全屋'].includes(room)
+ const visible=[...rooms.slice(0,4),...filters.slice(rooms.length),...rooms.slice(4)]
+ const tabs=visible.map(r=>act('filter:'+r,esc(r),'filter '+(r===room?'picked':''))).join('')
  const sorted=pics.filter(p=>p.id>4)
  let plan=hasPlans?`<div class="planblock">${act('view:4',`<img data-image="4" alt=""><span>${icon('Expand',14)} 三维鸟瞰</span>`,'bird','预览全屋三维鸟瞰')}<div class="plandocs"><h3>全屋布局</h3>${[1,2,3].map((i,k)=>act('view:'+i,`<b class="num">0${i}</b>${['家具平面图','吊顶与空调风口','客厅尺寸图'][k]}${icon('ChevronRight',14)}`,'planlink','预览'+media(i).name)).join('')}</div></div>`:''
  return `<section class="gallery"><div class="sectop"><div class="flex"><h1>设计图</h1><span class="count">${pics.length} 张</span></div>${act('upload',icon('Plus',18)+'上传图片','primary upload')}</div>
+ ${hasPlans&&typeof project!=='undefined'&&project?.book?act('book',icon('Download',17)+'下载全屋 PDF　'+project.book.pages+' 页 · '+project.book.size+' MB','booklink'):''}
  <div class="filters">${tabs}</div><div class="galgrid">${plan}${sorted.map(photoBtn).join('')}</div>
  <p class="foothelp">${icon('ShieldCheck',16)}<span>点开图片可放大、下载或替换。修改后，其他设备也能看到。</span></p></section>`
 }
-function openPic(n){
+function openPic(n,showBase=false){
  viewer=n;zoom=1
- const p=media(viewer),arr=roster(),ix=arr.findIndex(x=>x.id===n)
- dialog(`<div class="viewerhead">${ib('close','X','关闭预览','',22)}<div><b>${esc(p.name)}</b><span>${p.id<=48?("图 "+lab(p.id)):"新增图片"}　·　${esc(p.room)}</span></div>${ib('download','Download','下载这张图','',20)}</div>
- <div class="stage" id="stage"><div class="canvas"><img alt="${esc(p.name)}" data-image="${p.id}"></div></div>
+ const base=originals.get(n),replaced=base&&photoCache.has(n)
+ const preview=showBase&&replaced,p=preview?base:media(n),arr=roster(),ix=arr.findIndex(x=>x.id===n)
+ const jump=!p.ref&&p.pair?act('original:'+p.pair,esc(p.pairLabel||(p.plan?'看效果图':'看平面图')),'pairlink'):''
+ const caption=p.ref?(base?'当前为共享替换图':''):p.note
+ const label=p.ref?(base?'已替换':'新增图片'):p.folio?'全屋图册 '+esc(p.folio)+' 页':'图 '+lab(n)
+ const compare=replaced?act(preview?'view:'+n:'original:'+n,preview?'返回替换图':'查看方案原图','pairlink'):''
+ const note=caption||compare||jump?`<div class="pictip"><p>${esc(caption||'当前为方案原图')}</p>${jump}${compare}</div>`:''
+ const revertButton=p.ref?act('revert',base?icon('Undo2',17)+'恢复原图':icon('Trash2',17)+'移除','rvbtn'):''
+ dialog(`<div class="viewerhead">${ib('close','X','关闭预览','',22)}<div><b>${esc(p.name)}</b><span>${label}　·　${esc(p.room)}${preview?' · 方案原图':''}</span></div>${ib('download','Download','下载这张图','',20)}</div>
+ <div class="stage" id="stage"><div class="canvas"><img alt="${esc(p.name)}" data-image="${p.id}" ${preview?'data-original':''}></div></div>
  ${arr.length>1?ib('prev','ChevronLeft','上一张','pg prev',23)+ib('next','ChevronRight','下一张','pg next',23):''}
+ ${note}
  <div class="film">${arr.slice(Math.max(0,Math.min(ix-3,arr.length-7)),Math.max(0,Math.min(ix-3,arr.length-7))+7).map(t=>act('view:'+t.id,'<img alt="" data-image="'+t.id+'">','frame '+(t.id===n?'current':''),'查看'+t.name)).join('')}</div>
- <div class="photoactions">${act('zoom',icon('ZoomIn',19)+'放大','zbtn')}${photoCache.has(n)?act('revert',icon(n>48?'Trash2':'Undo2',17)+(n>48?'移除':'恢复原图'),'rvbtn'):''}${act('replace',icon('Replace',18)+'替换图片','replace')}</div>`,'viewer')
+ <div class="photoactions">${act('zoom',icon('ZoomIn',19)+'放大','zbtn')}${revertButton}${preview?'':act('replace',icon('Replace',18)+'替换图片','replace')}</div>`,'viewer')
  const stage=$('#stage')
  let x=0,y=0
  stage.ontouchstart=e=>{if(e.touches.length===1){x=e.touches[0].clientX;y=e.touches[0].clientY}else x=null}
@@ -187,20 +202,20 @@ $('#photoInput').onchange=async e=>{
  tempURL=URL.createObjectURL(f);let img=new Image();img.src=tempURL
  try{await img.decode()}catch{return bad('浏览器无法显示这张图，请尝试 JPG 或 PNG。')}
  const old=editingPhoto?media(editingPhoto):null
- const title=old?old.name:f.name.replace(/\.[^.]*$/,'').slice(0,35),place=old?old.room:(room==='全部'?'客餐厅':room)
+ const title=old?old.name:f.name.replace(/\.[^.]*$/,'').slice(0,35),place=old?old.room:(room==='全部'?'客餐厅':roster()[0]?.room||room)
  const body=old?`<p class="muted imgsubject">${esc(old.room)}　/　${esc(old.name)}</p><div class="compare"><figure><img data-image="${old.id}" alt="原图"><figcaption>当前图片</figcaption></figure><span>${icon('ArrowRight',17)}</span><figure><img src="${tempURL}" alt="新图"><figcaption>新图片</figcaption></figure></div>`:
  `<img src="${tempURL}" alt="预览上传图片" class="pickedphoto"><label>图片名称<input id="photoName" maxlength="36" value="${esc(title)}"></label><label>所属空间<select id="photoRoom">${rooms.slice(1).map(r=>`<option ${r===place?'selected':''}>${r}</option>`).join('')}</select></label>`
  wrap(old?'替换设计图':'上传设计图',body+`<p class="picnote">${icon('LockKeyhole',16)}${old?'保留原来的分类和位置。':'保存后可在所选空间中找到。'}拿到链接的人都可查看。</p>`,okbar(old?'确认替换':'保存图片','savephoto'),'photoform')
 }
 function revert(){
- wrap(viewer>48?'移除这张图？':'恢复初始设计图？',`<p>共享的「${esc(media(viewer).name)}」${viewer>48?'将从图库移除。':'会换回初始版本。'}</p>`,okbar('确认','revertok'))
+ wrap(!originals.has(viewer)?'移除这张图？':'恢复初始设计图？',`<p>共享的「${esc(media(viewer).name)}」${!originals.has(viewer)?'将从图库移除。':'会换回初始版本。'}</p>`,okbar('确认','revertok'))
 }
 
 // Keep the complete invitation unchanged. Browser history holds only UI routes,
 // never amounts, user text, photos or pending form fields.
 let restoring=false,actionRoute='',dismissing=false,formChanged=false
 function viewState(overlay=null){
- return {reno:1,tab,active,detail,room:rooms.indexOf(room),y:window.scrollY,
+ return {reno:1,tab,active,detail,room:filters.indexOf(room),y:window.scrollY,
          x:$('.filters')?.scrollLeft||0,overlay}
 }
 function updateView(overlay=null){
@@ -238,8 +253,8 @@ function restoreView(route){
  restoring=true
  try{
   if(sheet.open)close()
-  const same=tab===route.tab&&detail===route.detail&&active===route.active&&room===rooms[route.room]
-  tab=route.tab;active=route.active;detail=route.detail;room=rooms[route.room]||'全部'
+  const same=tab===route.tab&&detail===route.detail&&active===route.active&&room===filters[route.room]
+  tab=route.tab;active=route.active;detail=route.detail;room=filters[route.room]||'全部'
   if(!same)render()
   if($('.filters'))$('.filters').scrollLeft=route.x||0
   scrollTo(0,route.y||0)
@@ -271,6 +286,21 @@ function select(g){
  const replace=detail&&tab===0&&!mobile.matches
  rememberView();tab=0;active=g;detail=true;render();scrollTo(0,0);visit(replace)
 }
+let downloadingBook=false
+async function downloadBook(el){
+ if(downloadingBook||!project?.book)return
+ downloadingBook=true
+ const label=el.innerHTML
+ el.disabled=true
+ el.textContent='正在加载全屋 PDF…'
+ try{
+  const {id,name}=project.book
+  const bytes=await store.staticData(id)
+  const url=URL.createObjectURL(new Blob([bytes],{type:'application/pdf'}))
+  try{saveURL(url,name)}finally{setTimeout(()=>URL.revokeObjectURL(url),60000)}
+ }catch{notify('图册加载失败，请检查网络后重试。',true)}
+ finally{downloadingBook=false;el.disabled=false;el.innerHTML=label}
+}
 function saveURL(url,name){
  let a=document.createElement('a');a.href=url;a.download=name;a.rel='noopener';document.body.append(a);a.click();a.remove()
 }
@@ -279,11 +309,13 @@ function doAction(action,el){
  actionRoute=action
  const [k,id]=action.split(':')
  switch(k){
+  case 'book':downloadBook(el);break
   case 'tab':nav(+id);break
   case 'cat':select(+id);break
   case 'back':if(history.state?.detail)history.back();else{detail=false;render();scrollTo(0,oldScroll);updateView()}break
   case 'filter':{const replace=room!=='全部'||room===id;rememberView();room=id;let sx=$('.filters').scrollLeft;render();$('.filters').scrollLeft=sx;visit(replace);break}
   case 'view':openPic(+id);break
+  case 'original':openPic(+id,true);break
   case 'prev':move(-1);break
   case 'next':move(1);break
   case 'zoom':toggleZoom();break
@@ -425,7 +457,7 @@ function budgetAction(k,id,el){
 }
 function printLedger(){
  let s=rec(data),paper=document.createElement('article');paper.id='print'
- paper.innerHTML=`<div class="printbrand">${brand()}</div><h1>${esc(project.title)} ${esc(project.model)} · 硬装预算</h1><p>约 94 ㎡　/　开放式厨房　/　全屋定制及中央空调</p><h2>含备用金总计 ${cash(s.total)}</h2><p>直接费用 ${cash(s.direct)}　·　备用金 ${fmt(data.reserve)}%　${cash(s.reserve)}　·　已省 ${cash(s.saved)}</p><div class="prlist">${s.cats.map(g=>`<div>${g.name}<b>${cash(g.value)}</b></div>`).join('')}</div><p>已含施工和材料。已封窗，家具、软装和后购电器未计。金额以复尺及书面报价为准。</p>
+ paper.innerHTML=`<div class="printbrand">${brand()}</div><h1>${esc(project.title)} ${esc(project.model)} · 硬装预算</h1><p>${esc(project.summary)}</p><h2>含备用金总计 ${cash(s.total)}</h2><p>直接费用 ${cash(s.direct)}　·　备用金 ${fmt(data.reserve)}%　${cash(s.reserve)}　·　已省 ${cash(s.saved)}</p><div class="prlist">${s.cats.map(g=>`<div>${g.name}<b>${cash(g.value)}</b></div>`).join('')}</div><p>已含施工和材料。已封窗，家具、软装和后购电器未计。金额以复尺及书面报价为准。</p>
  ${s.cats.map(g=>`<section><h2>${g.name}　${cash(g.value)}</h2>${g.rows.map(o=>`<div class="pritem"><span>${esc(o.n)}</span><span>${g.id===0?fmt(o.w)+' × '+fmt(o.h)+' 米 × '+o.q+' 组 · '+fmt(o.area)+' ㎡ × '+fmt(s.unit):fmt(o.q)+' '+esc(o.u)+' × '+fmt(o.p)+' 元'+(o.amt<o.base?' · 省 '+fmt(round(o.base-o.amt,2)):'')}</span><b>${cash(o.amt)}</b></div>`).join('')}</section>`).join('')}`
  document.getElementById('print')?.remove();document.body.append(paper);window.print()
 }
@@ -654,10 +686,10 @@ function undoLatest(){
 }
 function resetPanel(){
  const origin=rec(initial),now=rec(data)
- const changed=album.filter(p=>p.id<=48).length,added=album.length-changed
+ const changed=album.filter(p=>originals.has(p.id)).length,added=album.length-changed
  wrap('一键重置',`<p class="note">选择要恢复的内容。确认后所有人都会看到变化，可从「记录」撤销。</p>
  <div class="resetinfo"><strong>硬装总预算</strong><span class="num">${cash(now.total)} → ${cash(origin.total)}</span></div>
- <div class="resetinfo"><strong>设计图库</strong><span>原图 ${originals.length} 张 · 新增 ${added} · 替换 ${changed}</span></div>
+ <div class="resetinfo"><strong>设计图库</strong><span>原图 ${originals.size} 张 · 新增 ${added} · 替换 ${changed}</span></div>
  <div class="resetchoices">
  ${act('resetpick:budget',icon('Calculator',21)+'只重置预算','second')}
  ${act('resetpick:photos',icon('Images',21)+'只重置设计图','second')}
@@ -676,7 +708,7 @@ function askUndo(){
 }
 
 const pendingImages=new Map()
-function cacheId(p,full){return p.ref?'shared-'+p.ref:(full?'img-':'small-')+p.id}
+function cacheId(p,full){return p.ref?'shared-'+p.ref:(full?'img-':'small-')+(p.asset||p.id)}
 async function fetchPhoto(p,full=true){
  const cache=cacheId(p,full)
  if(images.has(cache))return images.get(cache)
@@ -695,7 +727,7 @@ async function fetchPhoto(p,full=true){
 }
 async function attachPhoto(img){
  if(!img.isConnected)return
- const p=media(+img.dataset.image);if(!p)return
+ const p=imageSource(img);if(!p)return
  const full=!!img.closest('.canvas,.compare')
  let low=images.get(cacheId(p,false))
  if(low)img.src=low
@@ -713,7 +745,7 @@ const lazy=new IntersectionObserver(entries=>entries.forEach(e=>{if(e.isIntersec
 function mount(el){
  if(el===root)lazy.disconnect()
  el.querySelectorAll('img[data-image]').forEach(img=>{
-  const p=media(+img.dataset.image)
+  const p=imageSource(img)
   const src=p&&images.get(cacheId(p,!!img.closest('.canvas,.compare')))
   if(src)img.src=src
   else if(el===sheet||img.closest('.cover'))attachPhoto(img)
@@ -721,8 +753,8 @@ function mount(el){
  })
 }
 async function downloadPhoto(){
- const m=media(viewer)
- try{const uri=await fetchPhoto(m);saveURL(uri,lab(m.id)+'-'+m.name+'.'+(m.type==='image/jpeg'?'jpg':m.type.slice(6)))}
+ const m=imageSource($('.canvas img'))
+ try{const uri=await fetchPhoto(m);saveURL(uri,(m.ref?'共享':lab(m.id))+'-'+m.name+(m.asset?'-'+m.asset.slice(-12):'')+'.'+(m.type==='image/jpeg'?'jpg':m.type.slice(6)))}
  catch{notify('下载失败，请重试',true)}
 }
 async function changePhoto(erase=false){
@@ -731,7 +763,7 @@ async function changePhoto(erase=false){
  const name=old?old.name:$('#photoName').value.trim()
  if(!erase&&(!file||!name))return warn('请选择图片并填写名称。')
  const place=old?old.room:$('#photoRoom').value
- const label=erase?(id>48?'移除':'恢复原图'):old?'替换':'添加'
+ const label=erase?(!originals.has(id)?'移除':'恢复原图'):old?'替换':'添加'
  const photoUpdate=async()=>{
    const list=album.filter(p=>p.id!==id)
    if(erase)return list
@@ -740,7 +772,7 @@ async function changePhoto(erase=false){
    list.push({id,room:place,name,ref,type:file.type,plan:old?.plan||false})
    return list
  }
- return transact(data,label+' · '+name,{upload:!erase,photoUpdate,room:place,message:'图库已保存并同步'})
+ return transact(data,label+' · '+name,{upload:!erase,photoUpdate,room:originals.get(id)?.collection===room?room:place,message:'图库已保存并同步'})
 }
 function backup(){
  wrap('分享与备份',`<p class="note">显示「已同步」后，手机和电脑可查看相同内容。待同步时请勿清除浏览器数据。拿到链接的人都能修改预算、替换图片或重置手账。</p>
@@ -775,8 +807,11 @@ async function start(){
  try{
    store=await createStore(code)
    const raw=await store.initial()
-   initial=raw.initial;groups=raw.groups;originals=raw.originals;project={title:raw.title,model:raw.model}
-   if(!check(initial)||originals.length!==48)throw Error('initial')
+   initial=raw.initial;groups=raw.groups;project={title:raw.title,model:raw.model,summary:raw.summary,tags:raw.tags,book:raw.book}
+   originals=new Map(raw.originals.map(p=>[p.id,p]))
+   pictureOrder=new Map(raw.order.map((id,i)=>[id,i+1]))
+   filters=[...new Set([...rooms,...raw.originals.map(p=>p.collection).filter(Boolean),'柜体'])]
+   if(!check(initial)||originals.size!==raw.originals.length||![1,2,3,4,7].every(id=>originals.has(id)))throw Error('initial')
    document.title='小加和小付的装修手账'
    const local=await store.previous().catch(()=>null)
    opened=true
