@@ -76,11 +76,12 @@ export async function createStore(code){
     return unlock(name,Uint8Array.from(atob(embedded[name]),v=>v.charCodeAt(0)))
    }
    const url='./sealed/'+name+'.bin'
-   const load=async fresh=>unlock(name,await request(url+(fresh?'?fresh=1':''),{cache:fresh?'reload':'force-cache'},name.startsWith('book-')?180000:90000))
+   const timeout=name.startsWith('book-')?180000:name.startsWith('img-')?90000:20000
+   const load=async fresh=>unlock(name,await request(url+(fresh?'?fresh=1':''),{cache:fresh?'reload':'force-cache'},timeout))
    try{return await load(refresh)}
    catch(e){
     // A cached HTML error page or truncated response cannot pass authentication.
-    if(refresh||!name.startsWith('img-')||e.name!=='OperationError')throw e
+    if(refresh||!(name.startsWith('img-')||name.startsWith('lite-'))||e.name!=='OperationError')throw e
     return load(true)
    }
  }

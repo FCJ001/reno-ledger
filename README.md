@@ -33,4 +33,4 @@ GitHub Pages 只托管前端和加密的初始资料。邀请信息放在链接�
 重置会保留历史记录。请勿把邀请链接、明文备份、照片或访问凭据提交到仓库。
 
 ## Gallery and booklet
-The encrypted catalog keeps stable image IDs and folios, including paired cabinet views. The optional book is an encrypted asset fetched only on demand. Keep sealed/previews-<version>.txt in sync with the catalog. The build inlines the encrypted lite previews (up to 360 × 430 px) so the gallery works while full-size images download. Do not add plaintext assets, invite links or snapshots to this repository.
+The encrypted catalog keeps stable image IDs and folios, including paired cabinet views. The optional book is an encrypted asset fetched only on demand. Keep sealed/previews-<version>.txt in sync with the catalog. The build inlines only the encrypted catalog; the small encrypted previews (sealed/lite-*.bin, up to 360 × 430 px) are fetched on demand and cached by the service worker so the full-screen view can show a preview while the original downloads without bloating the app shell. `node build.mjs` also stamps sw.js with the page hash so each deployment replaces the cached shell. Do not add plaintext assets, invite links or snapshots to this repository.

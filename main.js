@@ -711,11 +711,11 @@ function askUndo(){
 const pendingImages=new Map()
 function cacheId(p,full){
  if(p.ref)return 'shared-'+p.ref
- const id=p.asset||p.id
- if(full)return 'img-'+id
- // Standalone albums may still contain only the original thumbnails.
- return typeof embedded!=='undefined'&&Object.hasOwn(embedded,'lite-'+id)?'lite-'+id:'small-'+id
+ return (full?'img-':'small-')+(p.asset||p.id)
 }
+// Small encrypted previews for the full-screen viewer; fetched only when a
+// picture is opened so the app shell stays small enough to update quickly.
+function previewId(p){return 'lite-'+(p.asset||p.id)}
 // Validate the URL off-screen before replacing a working preview.
 function decodedURL(src){
  return new Promise((resolve,reject)=>{
@@ -740,8 +740,8 @@ async function photoURL(blob){
   return decodedURL(data)
  }
 }
-async function fetchPhoto(p,full=true,refresh=false){
- const cache=cacheId(p,full)
+async function fetchPhoto(p,full=true,refresh=false,preview=false){
+ const cache=preview?previewId(p):cacheId(p,full)
  if(images.has(cache))return images.get(cache)
  if(pendingImages.has(cache))return pendingImages.get(cache)
  const run=async()=>{
@@ -772,8 +772,9 @@ async function attachPhoto(img,refresh=false){
  }
  let complete=false
  if(full&&!p.ref){
-  // Never substitute an original for a user's shared replacement.
-  fetchPhoto(p,false).then(low=>{
+  // Never substitute an original for a user's shared replacement. Show the
+  // small sealed preview (or the cached thumbnail) while the original loads.
+  fetchPhoto(p,false,false,true).catch(()=>fetchPhoto(p,false)).then(low=>{
    if(img.isConnected&&!complete)img.src=low
   }).catch(()=>{})
  }
@@ -841,7 +842,8 @@ function backup(){
  ${act('loadjson',icon('FileUp',21)+'导入预算备份 '+icon('ChevronRight',16),'backuprow')}
  ${act('print',icon('Printer',21)+'打印预算或另存为 PDF '+icon('ChevronRight',16),'backuprow')}
  ${act('reset',icon('RotateCcw',21)+'一键重置 '+icon('ChevronRight',16),'backuprow')}
- <p class="note">预算备份含省钱选项。图片可在「设计图」中逐张下载。</p>`)
+ <p class="note">预算备份含省钱选项。图片可在「设计图」中逐张下载。</p>
+ <p class="note">页面版本：图片修复版 B18</p>`)
 }
 async function copyLink(){
  try{await navigator.clipboard.writeText(location.href);close();notify('已复制共享链接，请只发给共同编辑的人')}

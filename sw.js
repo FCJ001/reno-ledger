@@ -1,18 +1,27 @@
 // Gallery revision 9a71.2.
-// Only the generic app and sealed originals are cacheable. Never store cloud requests.
-const scope=self.registration.scope, cacheName='reno-ledger-shell-v1'
+// Only the generic app and sealed images are cacheable. Never store cloud requests.
+const scope=self.registration.scope, cacheName='reno-ledger-shell-v1', release='6171e814fe80'
+// The build stamps release with the page hash. Cache the app shell under a
+// release-specific key so a deployment cannot keep serving an older page from
+// cache just because the network is slow.
+const shellKey=scope+'?shell='+release
 self.addEventListener('install',event=>event.waitUntil(self.skipWaiting()))
 self.addEventListener('activate',event=>event.waitUntil(Promise.all([
  self.clients.claim(),
  // Upgrade the offline shell without clearing previously viewed images
  // or interrupting an open edit on an older page.
- caches.open(cacheName).then(c=>page(c,scope,'no-cache')).catch(()=>{})
+ caches.open(cacheName).then(async c=>{
+  for(const req of await c.keys())if(req.url.startsWith(scope+'?shell=')&&req.url!==shellKey)await c.delete(req)
+  return page(c,scope,'no-cache')
+ }).catch(()=>{})
 ])))
 async function page(cache,url,mode){
  const res=await fetch(url,{cache:mode,credentials:'omit',redirect:'error'})
  if(res.ok&&res.headers.get('content-type')?.includes('text/html')){
-  const copy=res.clone()
-  await cache.put(scope,copy).catch(()=>{})
+  const fresh=res.clone(), legacy=res.clone()
+  await cache.put(shellKey,fresh).catch(()=>{})
+  // Keep the unversioned key for offline fallback after a release change.
+  await cache.put(scope,legacy).catch(()=>{})
  }
  return res
 }
@@ -25,7 +34,7 @@ self.addEventListener('message',event=>{
  if(!/^\?v=[a-zA-Z0-9.-]{1,24}$/.test(url.search))url.search=''
  event.waitUntil((async()=>{
   const cache=await caches.open(cacheName)
-  if(!await cache.match(scope))await page(cache,url.href,'force-cache')
+  if(!await cache.match(shellKey))await page(cache,url.href,'force-cache')
  })().catch(()=>{}))
 })
 self.addEventListener('fetch',event=>{
@@ -34,16 +43,20 @@ self.addEventListener('fetch',event=>{
  const path=req.url.slice(scope.length).split(/[?#]/)[0]
  if(req.mode==='navigate'&&(path===''||path==='index.html')){
   const cache=caches.open(cacheName)
-  const saved=cache.then(c=>c.match(scope))
+  const saved=cache.then(c=>c.match(shellKey))
+  const legacy=cache.then(c=>c.match(scope))
   const fresh=cache.then(c=>page(c,req.url.split('#')[0],'no-cache'))
   event.waitUntil(fresh.then(()=>{},()=>{}))
   // Also revalidate bookmarks and QR links without a version parameter.
   event.respondWith((async()=>{
    const cached=await saved
-   if(!cached)return fresh
-   return Promise.race([fresh.then(r=>r.ok?r:cached,()=>cached),new Promise(r=>setTimeout(()=>r(cached),1800))])
+   if(cached)return Promise.race([fresh.then(r=>r.ok?r:cached,()=>cached),new Promise(r=>setTimeout(()=>r(cached),1800))])
+   // No shell for this release yet: wait for the network rather than serving
+   // an older release. The unversioned copy is only an offline fallback.
+   const old=await legacy
+   return fresh.then(r=>r.ok?r:old||r,()=>old||Promise.reject(Error('offline')))
   })().catch(()=>fetch(req)))
- }else if(/^sealed\/(img|small)-[0-9]+(?:-[a-f0-9]{12})?\.bin$/.test(path)){
+ }else if(/^sealed\/(img|small|lite)-[0-9]+(?:-[a-f0-9]{12})?\.bin$/.test(path)){
   event.respondWith((async()=>{
    const cache=await caches.open(cacheName), key=scope+path
    // A page reload can mark even an offline image request as reload.
