@@ -327,3 +327,7 @@ img[data-image]:not([src]){opacity:0}img.imgfail{opacity:1!important;font-size:1
 .gallery .booklink{display:flex;align-items:center;justify-content:center;gap:8px;min-height:44px;width:100%;margin:12px 0;border:1px solid #c8dbcf;background:#eef5ee;color:#175944;font-size:14px;font-weight:600;border-radius:12px}
 .gallery .booklink:disabled{opacity:.7}
 @media print{.gallery .booklink{display:none}}
+
+.viewer .stage{position:relative}
+.photoStatus{position:absolute;top:8px;left:50%;transform:translateX(-50%);white-space:nowrap;padding:7px 14px;border-radius:22px;font-size:13px;line-height:20px;background:rgba(26,48,42,.91);color:#e3f3ed}
+.photoStatus .retryPhoto{display:flex;align-items:center;gap:7px;padding:6px;color:inherit;font-size:14px}

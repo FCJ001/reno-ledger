@@ -1,4 +1,4 @@
-// Gallery revision 9a71.
+// Gallery revision 9a71.2.
 // Only the generic app and sealed originals are cacheable. Never store cloud requests.
 const scope=self.registration.scope, cacheName='reno-ledger-shell-v1'
 self.addEventListener('install',event=>event.waitUntil(self.skipWaiting()))
@@ -45,10 +45,15 @@ self.addEventListener('fetch',event=>{
   })().catch(()=>fetch(req)))
  }else if(/^sealed\/(img|small)-[0-9]+(?:-[a-f0-9]{12})?\.bin$/.test(path)){
   event.respondWith((async()=>{
-   const cache=await caches.open(cacheName), old=await cache.match(req)
+   const cache=await caches.open(cacheName), key=scope+path
+   // A page reload can mark even an offline image request as reload.
+   const fresh=new URL(req.url).searchParams.has('fresh')
+   const old=!fresh&&await cache.match(key)
    if(old)return old
    const res=await fetch(req)
-   if(res.ok&&res.status===200)await cache.put(req,res.clone()).catch(()=>{})
+   if(res.status===200&&!res.headers.get('content-type')?.includes('text/html')){
+    await cache.put(key,res.clone()).catch(()=>{})
+   }
    return res
   })().catch(()=>fetch(req)))
  }

@@ -5,7 +5,10 @@ import {Script} from 'node:vm'
 import {baseId} from './storage.js'
 const read=file=>readFileSync(new URL(file,import.meta.url),'utf8').replaceAll('\r\n','\n')
 const base64=file=>readFileSync(new URL(file,import.meta.url)).toString('base64')
-const inline=Object.fromEntries([baseId,'small-7-a63c60566d4b'].map(id=>[id,base64('sealed/'+id+'.bin')]))
+// Preview IDs match the sealed catalog. No per-image network calls for the filmstrip.
+const previews=read('sealed/'+baseId.replace('base-','previews-')+'.txt').trim().split('\n')
+if(!previews.every(id=>/^lite-[0-9]+(?:-[a-f0-9]{12})?$/.test(id)))throw Error('Invalid preview ID')
+const inline=Object.fromEntries([baseId,...previews].map(id=>[id,base64('sealed/'+id+'.bin')]))
 const sources=['storage.js','icons.js','journal.js','main.js'].map(name=>read(name)
  .replace(/^import .*?;$/gm,'').replace(/^export /gm,'')).join('\n;\n')
 const code='(()=>{\n"use strict";\nconst embedded='+JSON.stringify(inline)+';\n'+sources+'\n})();'

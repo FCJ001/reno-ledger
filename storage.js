@@ -71,11 +71,18 @@ export async function createStore(code){
   const timeout=op.startsWith('upload/')||op.startsWith('file/')?65000:op.startsWith('read/')?7500:10000
   return request(host+'/v1/'+op,{method:'POST',body:buffer,cache:'no-store',redirect:'error'},timeout)
  }
- async function staticData(name){
+ async function staticData(name,refresh=false){
    if(typeof embedded!=='undefined'&&Object.hasOwn(embedded,name)){
     return unlock(name,Uint8Array.from(atob(embedded[name]),v=>v.charCodeAt(0)))
    }
-   return unlock(name,await request('./sealed/'+name+'.bin',{cache:'force-cache'},name.startsWith('book-')?180000:35000))
+   const url='./sealed/'+name+'.bin'
+   const load=async fresh=>unlock(name,await request(url+(fresh?'?fresh=1':''),{cache:fresh?'reload':'force-cache'},name.startsWith('book-')?180000:90000))
+   try{return await load(refresh)}
+   catch(e){
+    // A cached HTML error page or truncated response cannot pass authentication.
+    if(refresh||!name.startsWith('img-')||e.name!=='OperationError')throw e
+    return load(true)
+   }
  }
  async function read(revision){
   const buf=new Uint8Array(await api('read/'+revision))

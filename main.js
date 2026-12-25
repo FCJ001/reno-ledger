@@ -168,7 +168,7 @@ function openPic(n,showBase=false){
  const note=caption||compare||jump?`<div class="pictip"><p>${esc(caption||'当前为方案原图')}</p>${jump}${compare}</div>`:''
  const revertButton=p.ref?act('revert',base?icon('Undo2',17)+'恢复原图':icon('Trash2',17)+'移除','rvbtn'):''
  dialog(`<div class="viewerhead">${ib('close','X','关闭预览','',22)}<div><b>${esc(p.name)}</b><span>${label}　·　${esc(p.room)}${preview?' · 方案原图':''}</span></div>${ib('download','Download','下载这张图','',20)}</div>
- <div class="stage" id="stage"><div class="canvas"><img alt="${esc(p.name)}" data-image="${p.id}" ${preview?'data-original':''}></div></div>
+ <div class="stage" id="stage"><div class="canvas"><img alt="${esc(p.name)}" data-image="${p.id}" ${preview?'data-original':''}></div><div class="photoStatus" role="status" hidden></div></div>
  ${arr.length>1?ib('prev','ChevronLeft','上一张','pg prev',23)+ib('next','ChevronRight','下一张','pg next',23):''}
  ${note}
  <div class="film">${arr.slice(Math.max(0,Math.min(ix-3,arr.length-7)),Math.max(0,Math.min(ix-3,arr.length-7))+7).map(t=>act('view:'+t.id,'<img alt="" data-image="'+t.id+'">','frame '+(t.id===n?'current':''),'查看'+t.name)).join('')}</div>
@@ -319,6 +319,7 @@ function doAction(action,el){
   case 'prev':move(-1);break
   case 'next':move(1);break
   case 'zoom':toggleZoom();break
+  case 'retryPhoto':attachPhoto($('.canvas img'),true);break
   case 'upload':choosePhoto(false);break
   case 'replace':choosePhoto(true);break
   case 'revert':revert();break
@@ -612,7 +613,7 @@ async function pull(force=false){
     synced(current(),revision,false)
     if(force)notify('已是最新版本')
    }
-   root.querySelectorAll('.imgfail').forEach(attachPhoto)
+   root.querySelectorAll('.imgfail').forEach(img=>attachPhoto(img,true))
   }catch(e){
    if((!writing||flushing)&&sequence===start){
     failure(e)
@@ -708,16 +709,46 @@ function askUndo(){
 }
 
 const pendingImages=new Map()
-function cacheId(p,full){return p.ref?'shared-'+p.ref:(full?'img-':'small-')+(p.asset||p.id)}
-async function fetchPhoto(p,full=true){
+function cacheId(p,full){
+ if(p.ref)return 'shared-'+p.ref
+ const id=p.asset||p.id
+ if(full)return 'img-'+id
+ // Standalone albums may still contain only the original thumbnails.
+ return typeof embedded!=='undefined'&&Object.hasOwn(embedded,'lite-'+id)?'lite-'+id:'small-'+id
+}
+// Validate the URL off-screen before replacing a working preview.
+function decodedURL(src){
+ return new Promise((resolve,reject)=>{
+  const probe=new Image()
+  probe.onload=()=>resolve(src)
+  probe.onerror=()=>reject(Error('image'))
+  probe.src=src
+ })
+}
+async function photoURL(blob){
+ const url=URL.createObjectURL(blob)
+ try{return await decodedURL(url)}
+ catch{
+  URL.revokeObjectURL(url)
+  // Some embedded browsers cannot display blob URLs.
+  const data=await new Promise((resolve,reject)=>{
+   const reader=new FileReader()
+   reader.onload=()=>resolve(reader.result)
+   reader.onerror=()=>reject(reader.error)
+   reader.readAsDataURL(blob)
+  })
+  return decodedURL(data)
+ }
+}
+async function fetchPhoto(p,full=true,refresh=false){
  const cache=cacheId(p,full)
  if(images.has(cache))return images.get(cache)
  if(pendingImages.has(cache))return pendingImages.get(cache)
  const run=async()=>{
   try{
-   const bytes=p.ref?await store.file(p.ref):await store.staticData(cache)
+   const bytes=p.ref?await store.file(p.ref):await store.staticData(cache,refresh)
    const type=full||p.ref?p.type:'image/webp'
-   const url=URL.createObjectURL(new Blob([bytes],{type}))
+   const url=await photoURL(new Blob([bytes],{type}))
    images.set(cache,url)
    return url
   }finally{pendingImages.delete(cache)}
@@ -725,22 +756,50 @@ async function fetchPhoto(p,full=true){
  const task=run()
  pendingImages.set(cache,task);return task
 }
-async function attachPhoto(img){
- if(!img.isConnected)return
+async function attachPhoto(img,refresh=false){
+ if(!img?.isConnected||img.dataset.busy)return
  const p=imageSource(img);if(!p)return
  const full=!!img.closest('.canvas,.compare')
- let low=images.get(cacheId(p,false))
- if(low)img.src=low
+ const status=img.closest('.stage')?.querySelector('.photoStatus')
+ const cached=images.get(cacheId(p,full))
+ if(cached){img.src=cached;return}
+ img.dataset.busy='1'
+ img.classList.remove('imgfail')
+ img.onclick=null
+ if(status){
+  status.hidden=false
+  status.textContent=p.ref?'正在加载图片…':'正在加载高清图…'
+ }
+ let complete=false
+ if(full&&!p.ref){
+  // Never substitute an original for a user's shared replacement.
+  fetchPhoto(p,false).then(low=>{
+   if(img.isConnected&&!complete)img.src=low
+  }).catch(()=>{})
+ }
  try{
-  let src=await fetchPhoto(p,full)
-  if(img.isConnected){img.src=src;img.classList.remove('imgfail')}
+  // Don't start a large download for every frame passed during fast swipes.
+  if(status&&!refresh&&!p.ref)await new Promise(done=>setTimeout(done,140))
+  if(!img.isConnected)return
+  const src=await fetchPhoto(p,full,refresh)
+  if(!img.isConnected)return
+  complete=true
+  img.src=src
+  if(status)status.hidden=true
  }catch{
   if(!img.isConnected)return
-  img.alt='图片加载失败，点此重试'
-  img.classList.add('imgfail')
-  img.onclick=e=>{e.stopPropagation();img.onclick=null;attachPhoto(img)}
- }
+  if(status){
+   status.innerHTML=act('retryPhoto',icon('RefreshCw',15)+(p.ref?'图片未加载，点此重试':'重新加载高清图'),'retryPhoto')
+  }else{
+   img.alt='图片加载失败，点此重试'
+   img.classList.add('imgfail')
+   img.onclick=e=>{e.stopPropagation();attachPhoto(img,true)}
+  }
+ }finally{delete img.dataset.busy}
 }
+window.addEventListener('online',()=>{
+ if(sheet.querySelector('.retryPhoto'))attachPhoto(sheet.querySelector('.canvas img'),true)
+})
 const lazy=new IntersectionObserver(entries=>entries.forEach(e=>{if(e.isIntersecting){lazy.unobserve(e.target);attachPhoto(e.target)}}),{rootMargin:'200px 0px'})
 function mount(el){
  if(el===root)lazy.disconnect()
