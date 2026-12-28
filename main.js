@@ -164,7 +164,9 @@ function openPic(n,showBase=false,detailView=''){
  const extra=base?.details?.find(d=>d.view===detailView)
  const preview=!!extra||showBase&&replaced,p=extra||(preview?base:media(n)),arr=roster(),ix=arr.findIndex(x=>x.id===n)
  const jump=!p.ref&&p.pair?act('original:'+p.pair,esc(p.pairLabel||(p.plan?'看效果图':'看平面图')),'pairlink'):''
- const detailLinks=p.ref?'':(base?.details||[]).filter(d=>d!==extra).map(d=>act('detailPic:'+n+':'+d.view,esc(d.label),'pairlink')).join('')
+ const linked=base?.pairView&&originals.get(base.pair)?.details?.find(d=>d.view===base.pairView)
+ const views=linked?[...(base.details||[]),linked]:base?.details||[]
+ const detailLinks=p.ref?'':views.filter(d=>d!==extra).map(d=>act('detailPic:'+d.id+':'+d.view,esc(d.label),'pairlink')).join('')
  const detailLink=(extra?act('original:'+n,'返回主图','pairlink'):'')+detailLinks
  const caption=p.ref?(base?'当前为共享替换图':''):p.note
  const label=p.ref?(base?'已替换':'新增图片'):p.appOnly?'手账专属':p.folio?'全屋图册 '+esc(p.folio)+' 页':'图 '+lab(n)
@@ -848,7 +850,7 @@ function backup(){
  ${act('print',icon('Printer',21)+'打印预算或另存为 PDF '+icon('ChevronRight',16),'backuprow')}
  ${act('reset',icon('RotateCcw',21)+'一键重置 '+icon('ChevronRight',16),'backuprow')}
  <p class="note">预算备份含省钱选项。图片可在「设计图」中逐张下载。</p>
- <p class="note">页面版本：C82D-N4</p>`)
+ <p class="note">页面版本：V6Q2</p>`)
 }
 async function copyLink(){
  try{await navigator.clipboard.writeText(location.href);close();notify('已复制共享链接，请只发给共同编辑的人')}
