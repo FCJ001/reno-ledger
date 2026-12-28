@@ -122,6 +122,7 @@ function overviewMini(s){
 function media(n){return photoCache.get(n)||originals.get(n)}
 function imageSource(img){
  const id=+img.dataset.image
+ if(img.hasAttribute('data-detail'))return originals.get(id)?.details?.find(d=>d.view===img.dataset.detail)
  return img.hasAttribute('data-original')?originals.get(id):media(id)
 }
 function dialog(markup,mode=''){
@@ -157,18 +158,21 @@ function gallery(){
  <div class="filters">${tabs}</div><div class="galgrid">${plan}${sorted.map(photoBtn).join('')}</div>
  <p class="foothelp">${icon('ShieldCheck',16)}<span>点开图片可放大、下载或替换。修改后，其他设备也能看到。</span></p></section>`
 }
-function openPic(n,showBase=false){
+function openPic(n,showBase=false,detailView=''){
  viewer=n;zoom=1
  const base=originals.get(n),replaced=base&&photoCache.has(n)
- const preview=showBase&&replaced,p=preview?base:media(n),arr=roster(),ix=arr.findIndex(x=>x.id===n)
+ const extra=base?.details?.find(d=>d.view===detailView)
+ const preview=!!extra||showBase&&replaced,p=extra||(preview?base:media(n)),arr=roster(),ix=arr.findIndex(x=>x.id===n)
  const jump=!p.ref&&p.pair?act('original:'+p.pair,esc(p.pairLabel||(p.plan?'看效果图':'看平面图')),'pairlink'):''
+ const detailLinks=p.ref?'':(base?.details||[]).filter(d=>d!==extra).map(d=>act('detailPic:'+n+':'+d.view,esc(d.label),'pairlink')).join('')
+ const detailLink=(extra?act('original:'+n,'返回主图','pairlink'):'')+detailLinks
  const caption=p.ref?(base?'当前为共享替换图':''):p.note
- const label=p.ref?(base?'已替换':'新增图片'):p.folio?'全屋图册 '+esc(p.folio)+' 页':'图 '+lab(n)
+ const label=p.ref?(base?'已替换':'新增图片'):p.appOnly?'手账专属':p.folio?'全屋图册 '+esc(p.folio)+' 页':'图 '+lab(n)
  const compare=replaced?act(preview?'view:'+n:'original:'+n,preview?'返回替换图':'查看方案原图','pairlink'):''
- const note=caption||compare||jump?`<div class="pictip"><p>${esc(caption||'当前为方案原图')}</p>${jump}${compare}</div>`:''
+ const note=caption||compare||jump||detailLink?`<div class="pictip"><p>${esc(caption||'当前为方案原图')}</p>${detailLink}${jump}${compare}</div>`:''
  const revertButton=p.ref?act('revert',base?icon('Undo2',17)+'恢复原图':icon('Trash2',17)+'移除','rvbtn'):''
- dialog(`<div class="viewerhead">${ib('close','X','关闭预览','',22)}<div><b>${esc(p.name)}</b><span>${label}　·　${esc(p.room)}${preview?' · 方案原图':''}</span></div>${ib('download','Download','下载这张图','',20)}</div>
- <div class="stage" id="stage"><div class="canvas"><img alt="${esc(p.name)}" data-image="${p.id}" ${preview?'data-original':''}></div><div class="photoStatus" role="status" hidden></div></div>
+ dialog(`<div class="viewerhead">${ib('close','X','关闭预览','',22)}<div><b>${esc(p.name)}</b><span>${label}　·　${esc(p.room)}${extra?' · 附图':preview?' · 方案原图':''}</span></div>${ib('download','Download','下载这张图','',20)}</div>
+ <div class="stage" id="stage"><div class="canvas"><img alt="${esc(p.name)}" data-image="${p.id}" ${extra?'data-detail="'+esc(extra.view)+'"':preview?'data-original':''}></div><div class="photoStatus" role="status" hidden></div></div>
  ${arr.length>1?ib('prev','ChevronLeft','上一张','pg prev',23)+ib('next','ChevronRight','下一张','pg next',23):''}
  ${note}
  <div class="film">${arr.slice(Math.max(0,Math.min(ix-3,arr.length-7)),Math.max(0,Math.min(ix-3,arr.length-7))+7).map(t=>act('view:'+t.id,'<img alt="" data-image="'+t.id+'">','frame '+(t.id===n?'current':''),'查看'+t.name)).join('')}</div>
@@ -307,7 +311,7 @@ function saveURL(url,name){
 function doAction(action,el){
  if(writing)return
  actionRoute=action
- const [k,id]=action.split(':')
+ const [k,id,viewName]=action.split(':')
  switch(k){
   case 'book':downloadBook(el);break
   case 'tab':nav(+id);break
@@ -316,6 +320,7 @@ function doAction(action,el){
   case 'filter':{const replace=room!=='全部'||room===id;rememberView();room=id;let sx=$('.filters').scrollLeft;render();$('.filters').scrollLeft=sx;visit(replace);break}
   case 'view':openPic(+id);break
   case 'original':openPic(+id,true);break
+  case 'detailPic':openPic(+id,true,viewName);break
   case 'prev':move(-1);break
   case 'next':move(1);break
   case 'zoom':toggleZoom();break
@@ -814,7 +819,7 @@ function mount(el){
 }
 async function downloadPhoto(){
  const m=imageSource($('.canvas img'))
- try{const uri=await fetchPhoto(m);saveURL(uri,(m.ref?'共享':lab(m.id))+'-'+m.name+(m.asset?'-'+m.asset.slice(-12):'')+'.'+(m.type==='image/jpeg'?'jpg':m.type.slice(6)))}
+ try{const uri=await fetchPhoto(m);saveURL(uri,(m.ref?'共享':m.view||lab(m.id))+'-'+m.name+(!m.ref&&m.edition?'-'+m.edition:'')+(m.asset?'-'+m.asset.slice(-12):'')+'.'+(m.type==='image/jpeg'?'jpg':m.type.slice(6)))}
  catch{notify('下载失败，请重试',true)}
 }
 async function changePhoto(erase=false){
@@ -843,7 +848,7 @@ function backup(){
  ${act('print',icon('Printer',21)+'打印预算或另存为 PDF '+icon('ChevronRight',16),'backuprow')}
  ${act('reset',icon('RotateCcw',21)+'一键重置 '+icon('ChevronRight',16),'backuprow')}
  <p class="note">预算备份含省钱选项。图片可在「设计图」中逐张下载。</p>
- <p class="note">页面版本：图片修复版 B18</p>`)
+ <p class="note">页面版本：C82D-N4</p>`)
 }
 async function copyLink(){
  try{await navigator.clipboard.writeText(location.href);close();notify('已复制共享链接，请只发给共同编辑的人')}

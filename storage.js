@@ -1,5 +1,5 @@
 const host = 'https://reno-ledger-sync-k8m45q.twinklinggeode512.chatgpt.site'
-export const baseId='base-9a71'
+export const baseId='base-c82d-n4'
 
 const enc = new TextEncoder(), dec = new TextDecoder()
 export const hex = b => Array.from(new Uint8Array(b),n=>n.toString(16).padStart(2,'0')).join('')
