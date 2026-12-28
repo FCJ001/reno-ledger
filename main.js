@@ -850,7 +850,7 @@ function backup(){
  ${act('print',icon('Printer',21)+'打印预算或另存为 PDF '+icon('ChevronRight',16),'backuprow')}
  ${act('reset',icon('RotateCcw',21)+'一键重置 '+icon('ChevronRight',16),'backuprow')}
  <p class="note">预算备份含省钱选项。图片可在「设计图」中逐张下载。</p>
- <p class="note">页面版本：V6Q2</p>`)
+ <p class="note">页面版本：R8W6</p>`)
 }
 async function copyLink(){
  try{await navigator.clipboard.writeText(location.href);close();notify('已复制共享链接，请只发给共同编辑的人')}
