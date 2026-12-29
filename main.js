@@ -56,7 +56,7 @@ function notify(msg,alert=false){
  if(sheet.open&&alert&&$('#err')){$('#err').textContent=msg;return}
  clearTimeout(flashTimer);let el=$('#toast');el.innerHTML=icon(alert?'CircleAlert':'CircleCheck',18)+esc(msg);el.classList.add('show');flashTimer=setTimeout(()=>el.classList.remove('show'),2850)
 }
-function close(){if(writing&&session!=='saved')return;sheet.oninput=null;if(sheet.open){sheet.close();endDialog()}formChanged=false;sheet.innerHTML='';sheet.className='';document.body.classList.remove('locked');draft=null;session='';editingPhoto=null}
+function close(){if(!restoring&&sheet.open&&sheet.matches('.tones,.board')){history.back();return}if(writing&&session!=='saved')return;sheet.oninput=null;if(sheet.open){sheet.close();endDialog()}formChanged=false;sheet.innerHTML='';sheet.className='';document.body.classList.remove('locked');draft=null;session='';editingPhoto=null}
 // Keep route IDs stable when changing the display order.
 const tabinfo=[[2,'Images','设计图','设计图'],[1,'HandCoins','省钱','省钱清单'],[0,'ChartPie','预算','装修预算'],[3,'History','记录','修改记录']]
 function tabs(){return tabinfo.map(([id,k,a,b])=>act('tab:'+id,icon(k,21)+`<span class="desk">${b}</span><span class="mob">${a}</span>`,id===tab?'chosen':'' )).join('')}
@@ -122,13 +122,14 @@ function overviewMini(s){
 
 function media(n){return photoCache.get(n)||originals.get(n)}
 function imageSource(img){
+ if(img.hasAttribute('data-board'))return tones.boards[+img.dataset.board]
  const id=+img.dataset.image
  if(img.hasAttribute('data-detail'))return originals.get(id)?.details?.find(d=>d.view===img.dataset.detail)
  return img.hasAttribute('data-original')?originals.get(id):media(id)
 }
 function dialog(markup,mode=''){
  dialogHistory(mode);formChanged=false
- sheet.oninput=null; sheet.className=mode;sheet.innerHTML=markup
+ sheet.oninput=null; sheet.className=mode.split(':')[0];sheet.innerHTML=markup
  if(!sheet.open)sheet.showModal()
  sheet.scrollTop=0;document.body.classList.add('locked');mount(sheet)
 }
@@ -148,18 +149,73 @@ const lab=n=>originals.has(n)?originals.get(n).folio||String(n).padStart(2,'0'):
 function photoBtn(p){
  return act('view:'+p.id,`<div class="thumb ${p.plan?'drawing':p.ref?'':'uncropped'}"><img data-image="${p.id}" alt="" loading="lazy"><small>${p.ref&&originals.has(p.id)?'已替换':lab(p.id)}</small>${icon('Expand',15)}</div><div class="photoname"><span>${esc(p.name)}</span>${icon('ChevronRight',15)}</div>`,'photo','预览'+p.name)
 }
+let tones,previousView='',boardIndex=0,cardScroll=0
+function chip(c){
+ const hex=/^#[0-9a-f]{6}$/i.test(c[2])?c[2]:'transparent'
+ return '<i aria-hidden="true" style="background-color:'+hex+'"></i>'
+}
+function paletteLink(){
+ if(!tones)return ''
+ return act('palette','<span><b>全屋配色</b><small>'+esc(tones.title)+'</small></span><span class="fan">'+tones.colors.map(chip).join('')+'</span>'+icon('ChevronRight',17),'paletteLink')
+}
+function colorLine(p){
+ const key=!p.ref&&tones?.ids[p.view||p.id]
+ if(!key)return ''
+ const parts=tones.usage[key].map(cell=>{
+  const c=tones.colors.find(t=>t[0]===cell.slice(0,2))
+  return '<span>'+chip(c)+esc(cell.slice(2))+' '+esc(c[0])+' '+esc(c[1])+'</span>'
+ })
+ if(!parts.length)return ''
+ return act('palette:'+(p.view||p.id),'<span class="chipset">'+parts.join('')+'</span><b>色卡'+icon('ChevronRight',14)+'</b>','paletteNote')
+}
+function showPalette(key){
+ const t=tones
+ if(!restoring)cardScroll=0
+ const phrases=t=>esc(t).split(/(?<=[、，。])/).map(v=>'<span>'+v+'</span>').join('')
+ const chips=t.colors.map(c=>'<li>'+chip(c)+'<div><div class="colorKey"><b><em>'+esc(c[0])+'</em>'+esc(c[1])+'</b><code>'+esc(c[2])+'</code></div><p>'+phrases(c[3])+'</p></div></li>').join('')
+ const band=t.colors.map((c,i)=>'<i style="flex:'+([18,30,22,20,7,1,2][i])+';background-color:'+c[2]+'"></i>').join('')
+ const bars=t.ratio.map(([pct,n,c])=>'<div><b>'+pct+'%</b> '+esc(n)+'<small>'+esc(c)+'</small></div>').join('')
+ const list=rows=>rows.map(([n,info])=>'<div class="zone"><b>'+esc(n)+'</b><p>'+esc(info)+'</p></div>').join('')
+ const refs=t.boards.map((b,i)=>act('board:'+i,'<b>'+esc(b.view)+'</b>'+esc(b.name)+icon('ChevronRight',14),'boardLink')).join('')
+ const title='<div class="dialogtop"><h2>全屋配色</h2>'+ib('close','X','返回')+'</div>'
+ const local=t.applications[t.map[key]]||[]
+ const context=local.length?'<section class="toneLocal"><b>本图用色</b>'+local.map(cell=>{
+  const c=t.colors.find(v=>v[0]===cell.slice(0,2))
+  return '<div>'+chip(c)+'<strong>'+esc(c[0])+' '+esc(c[1])+'</strong><span>'+esc(cell.slice(2))+'</span></div>'
+ }).join('')+'</section>':''
+ const intro='<h3>'+esc(t.title)+'</h3><p class="daylight">'+esc(t.light)+'</p><p class="sampleNotice">'+esc(t.note)+'</p>'
+ const ratios='<h4>视觉比例</h4><div class="ratioBand">'+band+'</div><div class="ratioLine">'+bars+'</div><p class="sampleNotice">仅作视觉参考，不按面积分配。</p>'
+ const zones='<h4>分区用色</h4>'+list(t.areas)+'<h4>现场对板</h4>'+list(t.samples)
+ dialog(title+'<div class="dialogbody">'+intro+context+'<ul class="colorSet">'+chips+'</ul>'+ratios+'<p class="blend">'+esc(t.blend)+'</p>'+zones+'</div><div class="colorFoot">'+refs+'</div>','tones'+(key?':'+key:''))
+ $('.tones .dialogbody').scrollTop=cardScroll
+}
+function showBoard(i){
+ const p=tones.boards[i]
+ if(!p)return
+ const scroller=$('.tones .dialogbody')
+ if(scroller)cardScroll=scroller.scrollTop
+ zoom=1;boardIndex=i
+ const tools=ib('close','ChevronLeft','返回全屋配色','',21)+'<div><b>'+esc(p.name)+'</b><span>全屋图册 '+esc(p.folio)+' 页</span></div>'+ib('download','Download','下载此页高清图','',20)
+ const canvas='<div class="stage" id="stage"><div class="canvas"><img data-image="0" data-board="'+i+'" alt="'+esc(p.name)+'"></div><div class="photoStatus" role="status" hidden></div></div>'
+ const other=tones.boards[1-i]
+ dialog('<div class="viewerhead">'+tools+'</div>'+canvas+'<div class="photoactions">'+act('zoom',icon('ZoomIn',19)+'放大','zbtn')+act('board:'+(1-i),'查看 '+esc(other.view)+icon('ChevronRight',15),'sheetSwitch')+'</div>','viewer board')
+ $('#stage').ondblclick=toggleZoom
+}
+
 function gallery(){
  const pics=roster(),hasPlans=['全部','全屋'].includes(room)
  const visible=[...rooms.slice(0,4),...filters.slice(rooms.length),...rooms.slice(4)]
  const tabs=visible.map(r=>act('filter:'+r,esc(r),'filter '+(r===room?'picked':''))).join('')
  const sorted=pics.filter(p=>p.id>4)
- let plan=hasPlans?`<div class="planblock">${act('view:4',`<img data-image="4" alt=""><span>${icon('Expand',14)} 三维鸟瞰</span>`,'bird','预览全屋三维鸟瞰')}<div class="plandocs"><h3>全屋布局</h3>${[1,2,3].map((i,k)=>act('view:'+i,`<b class="num">0${i}</b>${esc(originals.get(i).name)}${icon('ChevronRight',14)}`,'planlink','预览'+media(i).name)).join('')}</div></div>`:''
+ let plan=hasPlans?`<div class="planblock">${act('view:4',`<img data-image="4" alt=""><span>${icon('Expand',14)} 三维鸟瞰</span>`,'bird','预览全屋三维鸟瞰')}<div class="plandocs"><h3>全屋布局</h3>${[1,2,3].map((i,k)=>act('view:'+i,`<b class="num">0${i}</b><span>${esc(tones.planLabels[k])}</span>${icon('ChevronRight',14)}`,'planlink','预览'+media(i).name)).join('')}</div></div>`:''
  return `<section class="gallery"><div class="sectop"><div class="flex"><h1>设计图</h1><span class="count">${pics.length} 张</span></div>${act('upload',icon('Plus',18)+'上传图片','primary upload')}</div>
+ ${hasPlans?paletteLink():''}
  ${hasPlans&&typeof project!=='undefined'&&project?.book?act('book',icon('Download',17)+'下载全屋 PDF　'+project.book.pages+' 页 · '+project.book.size+' MB','booklink'):''}
  <div class="filters">${tabs}</div><div class="galgrid">${plan}${sorted.map(photoBtn).join('')}</div>
  <p class="foothelp">${icon('ShieldCheck',16)}<span>点开图片可放大、下载或替换。修改后，其他设备也能看到。</span></p></section>`
 }
 function openPic(n,showBase=false,detailView=''){
+ previousView='view:'+n+':'+(showBase?'1':'0')+':'+detailView
  viewer=n;zoom=1
  const base=originals.get(n),replaced=base&&photoCache.has(n)
  const extra=base?.details?.find(d=>d.view===detailView)
@@ -178,6 +234,7 @@ function openPic(n,showBase=false,detailView=''){
  <div class="stage" id="stage"><div class="canvas"><img alt="${esc(p.name)}" data-image="${p.id}" ${extra?'data-detail="'+esc(extra.view)+'"':preview?'data-original':''}></div><div class="photoStatus" role="status" hidden></div></div>
  ${arr.length>1?ib('prev','ChevronLeft','上一张','pg prev',23)+ib('next','ChevronRight','下一张','pg next',23):''}
  ${note}
+ ${colorLine(p)}
  <div class="film">${arr.slice(Math.max(0,Math.min(ix-3,arr.length-7)),Math.max(0,Math.min(ix-3,arr.length-7))+7).map(t=>act('view:'+t.id,'<img alt="" data-image="'+t.id+'">','frame '+(t.ref?'':'uncropped ')+(t.id===n?'current':''),'查看'+t.name)).join('')}</div>
  <div class="photoactions">${act('zoom',icon('ZoomIn',19)+'放大','zbtn')}${revertButton}${preview?'':act('replace',icon('Replace',18)+'替换图片','replace')}</div>`,'viewer')
  const stage=$('#stage')
@@ -186,7 +243,7 @@ function openPic(n,showBase=false,detailView=''){
  stage.ontouchend=e=>{if(zoom!==1||x==null||e.touches.length||window.visualViewport?.scale>1.02)return;let a=e.changedTouches[0],dx=x-a.clientX;if(Math.abs(dx)>55&&Math.abs(a.clientY-y)<35)move(dx>0?1:-1)}
  stage.ondblclick=toggleZoom
 }
-function move(step){let a=roster(),j=a.findIndex(x=>x.id===viewer);openPic(a[(j+a.length+step)%a.length].id)}
+function move(step){if(sheet.classList.contains('board')){showBoard(1-boardIndex);return}let a=roster(),j=a.findIndex(x=>x.id===viewer);openPic(a[(j+a.length+step)%a.length].id)}
 function toggleZoom(){
  zoom=zoom===1?2.4:1
  const area=$('#stage'),c=$('.canvas')
@@ -238,8 +295,18 @@ function visit(replace=false){
 }
 function dialogHistory(mode){
  if(restoring||!opened)return
+ // The palette and its full sheets are independent browser Back steps.
+ if(mode.startsWith('tones')||mode==='viewer board'){
+  const overlay=mode.startsWith('tones')?mode:'board:'+boardIndex
+  if(mode==='viewer board'&&sheet.classList.contains('board'))updateView(overlay)
+  else{
+   if(!sheet.open)updateView()
+   history.pushState(viewState(overlay),'')
+  }
+  return
+ }
  const safe=/^(?:rate|reserve|item:[ib]\d+|add|deal:\d+|backup|reset|undo|search|compareVersions)$/
- const overlay=mode==='viewer'?'view:'+viewer:safe.test(actionRoute)?actionRoute:'sheet'
+ const overlay=mode==='viewer'?previousView:safe.test(actionRoute)?actionRoute:'sheet'
  if(history.state?.overlay){updateView(overlay);return}
  updateView()
  history.pushState(viewState(overlay),'')
@@ -266,7 +333,12 @@ function restoreView(route){
   if($('.filters'))$('.filters').scrollLeft=route.x||0
   scrollTo(0,route.y||0)
   const overlay=route.overlay
-  if(overlay?.startsWith('view:')&&media(+overlay.slice(5)))openPic(+overlay.slice(5))
+  if(overlay?.startsWith('tones'))showPalette(overlay.split(':')[1])
+  else if(/^board:[01]$/.test(overlay))showBoard(+overlay.slice(-1))
+  else if(overlay?.startsWith('view:')){
+   const [,id,original,v]=overlay.split(':')
+   if(media(+id))openPic(+id,original==='1',v||'')
+  }
   else if(['rate','reserve','add','backup','reset','search'].includes(overlay))doAction(overlay)
   else if(/^item:[ib]\d+$/.test(overlay)&&[...data.cabs,...data.items].some(i=>i.id===overlay.slice(5)))doAction(overlay)
   else if(/^deal:\d+$/.test(overlay)&&data.deals.some(i=>i.id===+overlay.slice(5)))doAction(overlay)
@@ -325,6 +397,8 @@ function doAction(action,el){
   case 'tab':nav(+id);break
   case 'cat':select(+id);break
   case 'back':if(history.state?.detail)history.back();else{detail=false;render();scrollTo(0,oldScroll);updateView()}break
+  case 'palette':showPalette(id);break
+  case 'board':showBoard(+id);break
   case 'filter':{const replace=room!=='全部'||room===id;rememberView();room=id;let sx=$('.filters').scrollLeft;render();$('.filters').scrollLeft=sx;visit(replace);break}
   case 'view':openPic(+id);break
   case 'original':openPic(+id,true);break
@@ -860,7 +934,7 @@ function backup(){
  ${act('print',icon('Printer',21)+'打印预算或另存为 PDF '+icon('ChevronRight',16),'backuprow')}
  ${act('reset',icon('RotateCcw',21)+'一键重置 '+icon('ChevronRight',16),'backuprow')}
  <p class="note">预算备份含省钱选项。图片可在「设计图」中逐张下载。</p>
- <p class="note">页面版本：W7N3-G1</p>`)
+ <p class="note">页面版本：N6H2</p>`)
 }
 async function copyLink(){
  try{await navigator.clipboard.writeText(location.href);close();notify('已复制共享链接，请只发给共同编辑的人')}
@@ -885,7 +959,7 @@ async function start(){
  try{
    store=await createStore(code)
    const raw=await store.initial()
-   initial=raw.initial;groups=raw.groups;project={title:raw.title,model:raw.model,summary:raw.summary,tags:raw.tags,guide:raw.guide,book:raw.book}
+   tones=raw.palette;initial=raw.initial;groups=raw.groups;project={title:raw.title,model:raw.model,summary:raw.summary,tags:raw.tags,guide:raw.guide,book:raw.book}
    originals=new Map(raw.originals.map(p=>[p.id,p]))
    pictureOrder=new Map(raw.order.map((id,i)=>[id,i+1]))
    filters=[...new Set([...rooms,...raw.originals.map(p=>p.collection).filter(Boolean),'柜体'])]
