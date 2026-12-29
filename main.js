@@ -14,7 +14,7 @@ const findGroup=g=>groups.find(x=>x.id===g)
 const money=n=>`<span class="num money"><small>¥</small>${fmt(n)}</span>`
 const diff=n=>(n>0?'+':n<0?'−':'')+cash(Math.abs(n))
 const signed=n=>`<span class="num ${n<=0?'green':'rise'}">${diff(n)}</span>`
-let data=null,changes=[],ok=true,draft,session='',picks=[],tab=0,active=0,detail=false,search='',room='全部',viewer=0,zoom=1,editingPhoto=null,photoCache=new Map(),flashTimer
+let data=null,changes=[],ok=true,draft,session='',picks=[],tab=2,active=0,detail=false,search='',room='全部',viewer=0,zoom=1,editingPhoto=null,photoCache=new Map(),flashTimer
 const mobile=window.matchMedia('(max-width: 799px)')
 function rec(d){
  const cabs=d.cabs.map(o=>({...o,area:round(o.w*o.h*o.q,2)}))
@@ -57,8 +57,9 @@ function notify(msg,alert=false){
  clearTimeout(flashTimer);let el=$('#toast');el.innerHTML=icon(alert?'CircleAlert':'CircleCheck',18)+esc(msg);el.classList.add('show');flashTimer=setTimeout(()=>el.classList.remove('show'),2850)
 }
 function close(){if(writing&&session!=='saved')return;sheet.oninput=null;if(sheet.open){sheet.close();endDialog()}formChanged=false;sheet.innerHTML='';sheet.className='';document.body.classList.remove('locked');draft=null;session='';editingPhoto=null}
-const tabinfo=[['ChartPie','预算','装修预算'],['HandCoins','省钱','省钱清单'],['Images','设计图','设计图'],['History','记录','修改记录']]
-function tabs(){return tabinfo.map(([k,a,b],i)=>act('tab:'+i,icon(k,21)+`<span class="desk">${b}</span><span class="mob">${a}</span>`,i===tab?'chosen':'' )).join('')}
+// Keep route IDs stable when changing the display order.
+const tabinfo=[[2,'Images','设计图','设计图'],[1,'HandCoins','省钱','省钱清单'],[0,'ChartPie','预算','装修预算'],[3,'History','记录','修改记录']]
+function tabs(){return tabinfo.map(([id,k,a,b])=>act('tab:'+id,icon(k,21)+`<span class="desk">${b}</span><span class="mob">${a}</span>`,id===tab?'chosen':'' )).join('')}
 function logo(){return document.querySelector('link[rel=icon]').href}
 function brand(){return `<div class="brand"><img class="logo" src="${logo()}" width="38" height="38" alt=""><span class="wordmark"><b>小加<i>和</i>小付</b><small>装修手账</small></span></div>`}
 function summary(s){
@@ -277,8 +278,13 @@ function restoreView(route){
 function initNavigation(){
  if('scrollRestoration'in history)history.scrollRestoration='manual'
  const prev=history.state
- if(prev?.reno)restoreView({...prev,overlay:null})
+ // Session restore can also report back_forward. A real return has a source
+ // entry, or a longer history when the browser hides a cross-origin source.
+ const returning=performance.getEntriesByType('navigation')[0]?.type==='back_forward'&&
+   (window.navigation?.activation?.from||history.length>prev?.depth)
+ if(prev?.reno&&(prev.tab===2||returning))restoreView({...prev,overlay:null})
  updateView()
+ window.addEventListener('pagehide',()=>history.replaceState({...history.state,depth:history.length},''))
  window.addEventListener('popstate',e=>restoreView(e.state))
  sheet.addEventListener('input',()=>{if(draft||sheet.classList.contains('photoform'))formChanged=true})
 }
@@ -854,7 +860,7 @@ function backup(){
  ${act('print',icon('Printer',21)+'打印预算或另存为 PDF '+icon('ChevronRight',16),'backuprow')}
  ${act('reset',icon('RotateCcw',21)+'一键重置 '+icon('ChevronRight',16),'backuprow')}
  <p class="note">预算备份含省钱选项。图片可在「设计图」中逐张下载。</p>
- <p class="note">页面版本：W7N3</p>`)
+ <p class="note">页面版本：W7N3-G1</p>`)
 }
 async function copyLink(){
  try{await navigator.clipboard.writeText(location.href);close();notify('已复制共享链接，请只发给共同编辑的人')}
