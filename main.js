@@ -68,7 +68,7 @@ function notify(msg,alert=false){
  if(sheet.open&&alert&&$('#err')){$('#err').textContent=msg;return}
  clearTimeout(flashTimer);let el=$('#toast');el.innerHTML=icon(alert?'CircleAlert':'CircleCheck',18)+esc(msg);el.classList.add('show');flashTimer=setTimeout(()=>el.classList.remove('show'),2850)
 }
-function close(){if(!restoring&&sheet.open&&sheet.matches('.tones,.board')){history.back();return}if(writing&&session!=='saved')return;sheet.oninput=null;if(sheet.open){sheet.close();endDialog()}formChanged=false;sheet.innerHTML='';sheet.className='';document.body.classList.remove('locked');draft=null;session='';editingPhoto=null}
+function close(){if(!restoring&&sheet.open&&sheet.matches('.tones,.board')){history.back();return}if(writing&&session!=='saved')return;sheet.oninput=null;if(sheet.open){sheet.close();endDialog()}formChanged=false;sheet.innerHTML='';releaseViewer();sheet.className='';document.body.classList.remove('locked');draft=null;session='';editingPhoto=null}
 // Keep route IDs stable when changing the display order.
 const tabinfo=[[2,'Images','设计图','设计图'],[1,'HandCoins','省钱','省钱清单'],[0,'ChartPie','预算','装修预算'],[3,'History','记录','修改记录']]
 function tabs(){return tabinfo.map(([id,k,a,b])=>act('tab:'+id,icon(k,21)+`<span class="desk">${b}</span><span class="mob">${a}</span>`,id===tab?'chosen':'' )).join('')}
@@ -207,8 +207,8 @@ function showBoard(i){
  const scroller=$('.tones .dialogbody')
  if(scroller)cardScroll=scroller.scrollTop
  zoom=1;boardIndex=i
- const tools=ib('close','ChevronLeft','返回全屋配色','',21)+'<div><b>'+esc(p.name)+'</b><span>全屋图册 '+esc(p.folio)+' 页</span></div>'+ib('download','Download','下载此页高清图','',20)
- const canvas='<div class="stage" id="stage"><div class="canvas"><img data-image="0" data-board="'+i+'" alt="'+esc(p.name)+'"></div><div class="photoStatus" role="status" hidden></div></div>'
+ const tools=ib('close','ChevronLeft','返回全屋配色','',21)+'<div><b>'+esc(p.name)+'</b><small class="photoStatus" role="status" hidden></small><span>全屋图册 '+esc(p.folio)+' 页</span></div>'+ib('download','Download','下载此页高清图','',20)
+ const canvas='<div class="stage" id="stage"><div class="canvas"><img data-image="0" data-board="'+i+'" alt="'+esc(p.name)+'"></div></div>'
  const other=tones.boards[1-i]
  dialog('<div class="viewerhead">'+tools+'</div>'+canvas+'<div class="photoactions">'+act('zoom',icon('ZoomIn',19)+'放大','zbtn')+act('board:'+(1-i),'查看 '+esc(other.view)+icon('ChevronRight',15),'sheetSwitch')+'</div>','viewer board')
  $('#stage').ondblclick=toggleZoom
@@ -242,8 +242,8 @@ function openPic(n,showBase=false,detailView=''){
  const compare=replaced?act(preview?'view:'+n:'original:'+n,preview?'返回替换图':'查看方案原图','pairlink'):''
  const note=caption||compare||jump||detailLink?`<div class="pictip"><p>${esc(caption||'当前为方案原图')}</p>${detailLink}${jump}${compare}</div>`:''
  const revertButton=p.ref?act('revert',base?icon('Undo2',17)+'恢复原图':icon('Trash2',17)+'移除','rvbtn'):''
- dialog(`<div class="viewerhead">${ib('close','X','关闭预览','',22)}<div><b>${esc(p.name)}</b><span>${label}　·　${esc(p.room)}${extra?' · 附图':preview?' · 方案原图':''}</span></div>${ib('download','Download','下载这张图','',20)}</div>
- <div class="stage" id="stage"><div class="canvas"><img alt="${esc(p.name)}" data-image="${p.id}" ${extra?'data-detail="'+esc(extra.view)+'"':preview?'data-original':''}></div><div class="photoStatus" role="status" hidden></div></div>
+ dialog(`<div class="viewerhead">${ib('close','X','关闭预览','',22)}<div><b>${esc(p.name)}</b><small class="photoStatus" role="status" hidden></small><span>${label}　·　${esc(p.room)}${extra?' · 附图':preview?' · 方案原图':''}</span></div>${ib('download','Download','下载这张图','',20)}</div>
+ <div class="stage" id="stage"><div class="canvas"><img alt="${esc(p.name)}" data-image="${p.id}" ${extra?'data-detail="'+esc(extra.view)+'"':preview?'data-original':''}></div></div>
  ${arr.length>1?ib('prev','ChevronLeft','上一张','pg prev',23)+ib('next','ChevronRight','下一张','pg next',23):''}
  ${note}
  ${colorLine(p)}
@@ -844,75 +844,128 @@ async function photoURL(blob){
   return decodedURL(data)
  }
 }
-async function fetchPhoto(p,full=true,refresh=false,preview=false){
- const cache=preview?previewId(p):cacheId(p,full)
- if(images.has(cache))return images.get(cache)
- if(pendingImages.has(cache))return pendingImages.get(cache)
- const run=async()=>{
-  try{
-   const bytes=p.ref?await store.file(p.ref):await store.staticData(cache,refresh)
-   const type=full||p.ref?p.type:'image/webp'
-   const url=await photoURL(new Blob([bytes],{type}))
-   images.set(cache,url)
-   return url
-  }finally{pendingImages.delete(cache)}
+// Limit background traffic so the current picture can use the network
+// even while a strip of thumbnails is waiting for slow responses.
+const thumbnails=[]
+let runningThumbs=0
+function drainThumbs(){
+ while(runningThumbs<3&&thumbnails.length){
+  const img=thumbnails.shift()
+  if(!img.isConnected)continue
+  runningThumbs++
+  attachPhoto(img).finally(()=>{runningThumbs--;drainThumbs()})
  }
- const task=run()
- pendingImages.set(cache,task);return task
+}
+function queueThumb(img){
+ if(img.closest('.film'))thumbnails.unshift(img)
+ else thumbnails.push(img)
+ drainThumbs()
+}
+function releaseViewer(){
+ for(const job of pendingImages.values()){
+  if(job.owner&&!job.owner.isConnected)job.controller.abort()
+ }
+}
+function fetchPhoto(p,full=true,refresh=false,preview=false,owner=null){
+ const cache=preview?previewId(p):cacheId(p,full)
+ if(images.has(cache))return Promise.resolve(images.get(cache))
+ const existing=pendingImages.get(cache)
+ if(existing&&!existing.controller.signal.aborted){
+  // A download or a second consumer must survive closing the viewer.
+  if(owner!==existing.owner)existing.owner=null
+  return existing.promise
+ }
+ const controller=new AbortController(),{signal}=controller
+ const job={controller,owner}
+ // Bound the entire operation including cache, body, decryption and decode.
+ const ms=refresh?15000:full||p.ref?8000:preview?4000:6000
+ const timer=setTimeout(()=>controller.abort(),ms)
+ const stop=new Promise((_,reject)=>signal.addEventListener('abort',()=>reject(Error('timeout')),{once:true}))
+ const load=async()=>{
+  const priority=owner?'high':full?'auto':'low'
+  const bytes=p.ref?await store.file(p.ref,signal):await store.staticData(cache,refresh,signal,priority)
+  if(signal.aborted)throw Error('cancelled')
+  const type=full||p.ref?p.type:'image/webp'
+  const url=await photoURL(new Blob([bytes],{type}))
+  if(signal.aborted){URL.revokeObjectURL(url);throw Error('cancelled')}
+  images.set(cache,url)
+  return url
+ }
+ job.promise=Promise.race([load(),stop]).finally(()=>{
+  clearTimeout(timer)
+  if(pendingImages.get(cache)===job)pendingImages.delete(cache)
+ })
+ pendingImages.set(cache,job)
+ return job.promise
 }
 async function attachPhoto(img,refresh=false){
  if(!img?.isConnected||img.dataset.busy)return
  const p=imageSource(img);if(!p)return
  const full=!!img.closest('.canvas,.compare')
- const status=img.closest('.stage')?.querySelector('.photoStatus')
+ const status=img.closest('.canvas')&&img.closest('.viewer')?.querySelector('.photoStatus')
  const cached=images.get(cacheId(p,full))
- if(cached){img.src=cached;return}
- img.dataset.busy='1'
  img.classList.remove('imgfail')
  img.onclick=null
+ if(cached){img.src=cached;if(status)status.hidden=true;return}
+ img.dataset.busy='1'
  if(status){
   status.hidden=false
   status.textContent=p.ref?'正在加载图片…':'正在加载高清图…'
  }
- let complete=false
+ // A thumbnail (640 px) is sharper than a lightweight preview (430 px).
+ // Reuse it synchronously. Never let a late response downgrade the image
+ // or substitute an original for a user's own replacement.
+ const show=(src,quality)=>{
+  if(!src||!img.isConnected||quality<=Number(img.dataset.quality||0))return
+  img.dataset.quality=quality
+  img.src=src
+  if(status&&quality<3&&!status.querySelector('button'))status.textContent='预览中 · 正在加载高清图…'
+ }
  if(full&&!p.ref){
-  // Never substitute an original for a user's shared replacement. Show the
-  // small sealed preview (or the cached thumbnail) while the original loads.
-  fetchPhoto(p,false,false,true).catch(()=>fetchPhoto(p,false)).then(low=>{
-   if(img.isConnected&&!complete)img.src=low
-  }).catch(()=>{})
+  show(images.get(cacheId(p,false)),2)
+  show(images.get(previewId(p)),1)
+  if(!img.src)fetchPhoto(p,false,refresh,true,img).then(src=>show(src,1)).catch(()=>{})
+  fetchPhoto(p,false,refresh,false,img).then(src=>show(src,2)).catch(()=>{})
  }
  try{
-  // Don't start a large download for every frame passed during fast swipes.
   if(status&&!refresh&&!p.ref)await new Promise(done=>setTimeout(done,140))
   if(!img.isConnected)return
-  const src=await fetchPhoto(p,full,refresh)
-  if(!img.isConnected)return
-  complete=true
-  img.src=src
+  const src=await fetchPhoto(p,full,refresh,false,full?img:null)
+  show(src,3)
   if(status)status.hidden=true
  }catch{
   if(!img.isConnected)return
   if(status){
-   status.innerHTML=act('retryPhoto',icon('RefreshCw',15)+(p.ref?'图片未加载，点此重试':'重新加载高清图'),'retryPhoto')
+   status.innerHTML=act('retryPhoto',icon('RefreshCw',15)+(p.ref?'图片未加载，点此重试':'重试高清图'),'retryPhoto')
   }else{
    img.alt='图片加载失败，点此重试'
    img.classList.add('imgfail')
-   img.onclick=e=>{e.stopPropagation();attachPhoto(img,true)}
+   if(!img.closest('[data-do]'))img.onclick=()=>attachPhoto(img,true)
   }
- }finally{delete img.dataset.busy}
+ }finally{
+  delete img.dataset.busy
+  if(img.dataset.reconnect){
+   delete img.dataset.reconnect
+   if(status&&!status.hidden&&navigator.onLine)attachPhoto(img,true)
+  }
+ }
 }
 window.addEventListener('online',()=>{
- if(sheet.querySelector('.retryPhoto'))attachPhoto(sheet.querySelector('.canvas img'),true)
+ const img=sheet.querySelector('.canvas img')
+ if(img?.dataset.busy)img.dataset.reconnect='1'
+ else if(sheet.querySelector('.retryPhoto'))attachPhoto(img,true)
 })
-const lazy=new IntersectionObserver(entries=>entries.forEach(e=>{if(e.isIntersecting){lazy.unobserve(e.target);attachPhoto(e.target)}}),{rootMargin:'200px 0px'})
+const lazy=new IntersectionObserver(entries=>entries.forEach(e=>{if(e.isIntersecting){lazy.unobserve(e.target);queueThumb(e.target)}}),{rootMargin:'200px 0px'})
 function mount(el){
  if(el===root)lazy.disconnect()
+ if(el===sheet)releaseViewer()
  el.querySelectorAll('img[data-image]').forEach(img=>{
   const p=imageSource(img)
-  const src=p&&images.get(cacheId(p,!!img.closest('.canvas,.compare')))
+  const full=!!img.closest('.canvas,.compare')
+  const src=p&&images.get(cacheId(p,full))
   if(src)img.src=src
-  else if(el===sheet||img.closest('.cover'))attachPhoto(img)
+  else if(full||img.closest('.cover'))attachPhoto(img)
+  else if(el===sheet)queueThumb(img)
   else lazy.observe(img)
  })
 }
@@ -947,7 +1000,7 @@ function backup(){
  ${act('print',icon('Printer',21)+'打印预算或另存为 PDF '+icon('ChevronRight',16),'backuprow')}
  ${act('reset',icon('RotateCcw',21)+'一键重置 '+icon('ChevronRight',16),'backuprow')}
  <p class="note">预算备份含省钱选项。图片可在「设计图」中逐张下载。</p>
- <p class="note">页面版本：C7M4</p>`)
+ <p class="note">页面版本：C7M4-G2</p>`)
 }
 async function copyLink(){
  try{await navigator.clipboard.writeText(location.href);close();notify('已复制共享链接，请只发给共同编辑的人')}

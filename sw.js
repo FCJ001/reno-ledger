@@ -1,6 +1,6 @@
-// Gallery revision C7M4.
+// Gallery revision C7M4-G2.
 // Only the generic app and sealed images are cacheable. Never store cloud requests.
-const scope=self.registration.scope, cacheName='reno-ledger-shell-v1', release='c7d9ab046593'
+const scope=self.registration.scope, cacheName='reno-ledger-shell-v1', release='acd28c2ca61a'
 // The build stamps release with the page hash. Cache the app shell under a
 // release-specific key so a deployment cannot keep serving an older page from
 // cache just because the network is slow.
@@ -57,17 +57,32 @@ self.addEventListener('fetch',event=>{
    return fresh.then(r=>r.ok?r:old||r,()=>old||Promise.reject(Error('offline')))
   })().catch(()=>fetch(req)))
  }else if(/^sealed\/(img|small|lite)-[0-9]+(?:-[a-f0-9]{12})?\.bin$/.test(path)){
-  event.respondWith((async()=>{
-   const cache=await caches.open(cacheName), key=scope+path
-   // A page reload can mark even an offline image request as reload.
-   const fresh=new URL(req.url).searchParams.has('fresh')
-   const old=!fresh&&await cache.match(key)
-   if(old)return old
-   const res=await fetch(req)
-   if(res.status===200&&!res.headers.get('content-type')?.includes('text/html')){
-    await cache.put(key,res.clone()).catch(()=>{})
+  // Serve the response stream immediately. A stuck body or a slow disk
+  // must not hold up delivery, consume a slot indefinitely or start a
+  // second fetch. Only complete encrypted responses may enter the cache.
+  const key=scope+path
+  const job=(async()=>{
+   const cache=await caches.open(cacheName).catch(()=>null)
+   if(cache&&!new URL(req.url).searchParams.has('fresh')){
+    const hit=await cache.match(key).catch(()=>null)
+    if(hit)return {response:hit}
    }
-   return res
-  })().catch(()=>fetch(req)))
+   const ac=new AbortController(), cancel=()=>ac.abort()
+   const timer=setTimeout(cancel,18000)
+   const finish=()=>{clearTimeout(timer);req.signal.removeEventListener('abort',cancel)}
+   if(req.signal.aborted)cancel()
+   else req.signal.addEventListener('abort',cancel)
+   try{
+    const response=await fetch(req,{signal:ac.signal})
+    if(!cache||response.status!==200||response.headers.get('content-type')?.includes('text/html')){
+     // Keep the network deadline when caching is unavailable.
+     return {response}
+    }
+    const stored=cache.put(key,response.clone()).catch(()=>{}).finally(finish)
+    return {response,stored}
+   }catch(e){finish();throw e}
+  })()
+  event.waitUntil(job.then(r=>r.stored,()=>{}))
+  event.respondWith(job.then(r=>r.response))
  }
 })

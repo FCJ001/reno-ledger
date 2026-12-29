@@ -4,13 +4,16 @@ export const baseId='base-c7m4'
 const enc = new TextEncoder(), dec = new TextDecoder()
 export const hex = b => Array.from(new Uint8Array(b),n=>n.toString(16).padStart(2,'0')).join('')
 const digest = t => crypto.subtle.digest('SHA-256',enc.encode(t))
-async function request(url,settings,timeout=20000){
+async function request(url,settings,timeout=20000,signal){
  const ac=new AbortController(), timer=setTimeout(()=>ac.abort(), timeout)
+ const cancel=()=>ac.abort()
+ if(signal?.aborted)cancel()
+ else signal?.addEventListener('abort',cancel)
  try{
    const resp=await fetch(url,{credentials:'omit',referrerPolicy:'no-referrer',...settings,signal:ac.signal})
    if(!resp.ok){const e=new Error('HTTP '+resp.status);e.status=resp.status;throw e}
    return await resp.arrayBuffer()
- }finally{clearTimeout(timer)}
+ }finally{clearTimeout(timer);signal?.removeEventListener('abort',cancel)}
 }
 // Keep the undo stack small on mobile. Snapshots share unchanged rows with their
 // successor. The journal is separate and is never shortened by an undo or reset.
@@ -66,22 +69,22 @@ export async function createStore(code){
   const body=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:enc.encode(name)},key,bytes)
   return new Blob([iv,body])
  }
- async function api(op,body=''){
+ async function api(op,body='',signal){
   const buffer=new Blob([proof,body],{type:'text/plain'})
   const timeout=op.startsWith('upload/')||op.startsWith('file/')?65000:op.startsWith('read/')?7500:10000
-  return request(host+'/v1/'+op,{method:'POST',body:buffer,cache:'no-store',redirect:'error'},timeout)
+  return request(host+'/v1/'+op,{method:'POST',body:buffer,cache:'no-store',redirect:'error'},timeout,signal)
  }
- async function staticData(name,refresh=false){
+ async function staticData(name,refresh=false,signal,priority='auto'){
    if(typeof embedded!=='undefined'&&Object.hasOwn(embedded,name)){
     return unlock(name,Uint8Array.from(atob(embedded[name]),v=>v.charCodeAt(0)))
    }
    const url='./sealed/'+name+'.bin'
-   const timeout=name.startsWith('book-')?180000:name.startsWith('img-')?90000:20000
-   const load=async fresh=>unlock(name,await request(url+(fresh?'?fresh=1':''),{cache:fresh?'reload':'force-cache'},timeout))
+   const timeout=name.startsWith('book-')?180000:20000
+   const load=async fresh=>unlock(name,await request(url+(fresh?'?fresh=1':''),{cache:fresh?'reload':'force-cache',priority},timeout,signal))
    try{return await load(refresh)}
    catch(e){
     // A cached HTML error page or truncated response cannot pass authentication.
-    if(refresh||!(name.startsWith('img-')||name.startsWith('lite-'))||e.name!=='OperationError')throw e
+    if(refresh||!/^(img|small|lite)-/.test(name)||e.name!=='OperationError')throw e
     return load(true)
    }
  }
@@ -163,11 +166,11 @@ export async function createStore(code){
   queue=operation.catch(()=>{})
   return operation
  }
- async function file(ref){
+ async function file(ref,signal){
   const key=slot+'/'+ref
   const copy=await device(key).catch(()=>null)
   if(copy)try{return await unlock(ref,copy)}catch{}
-  const bytes=await api('file/'+ref)
+  const bytes=await api('file/'+ref,'',signal)
   const opened=await unlock(ref,bytes)
   device(key,bytes).catch(()=>{})
   return opened
