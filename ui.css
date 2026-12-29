@@ -436,3 +436,64 @@ img[data-image]:not([src]){opacity:0}img.imgfail{opacity:1!important;font-size:1
 
 .pictip .diagramStep{flex:none;width:36px;height:38px;border-radius:10px;background:#ffffff18;color:#fff}
 .estimate .estScope{margin:0 0 12px;color:var(--forest);font-weight:560;text-wrap:pretty}
+
+/* Gallery: type first, space second. All spaces stay reachable without
+   scrolling a second axis or changing the selected type. */
+.galleryTools{display:flex;align-items:stretch;gap:10px;margin:0 0 16px}
+.galleryTools .paletteLink,.galleryTools .booklink{margin:0;width:auto;border-radius:12px}
+.galleryTools .paletteLink{flex:1;min-width:0}
+.galleryTools .booklink{background:#fff;border-color:#dbe5df;padding:6px 18px;gap:10px;text-align:left;white-space:nowrap}
+.galleryTools .booklink small{color:var(--text);display:block;font-weight:400;font-size:12px}
+.kinds{display:flex;gap:4px;padding:4px;background:#e4ebe6;border-radius:14px}
+.kinds button{flex:1;min-height:42px;gap:8px;font-size:16px;font-weight:600;white-space:nowrap;color:#455e55;border-radius:11px}
+.kinds small{font-family:var(--digit);font-size:13px;font-weight:500}
+.kinds [aria-pressed=true]{color:white;background:var(--forest);box-shadow:0 1px 3px #0d392a29}
+.kinds [aria-pressed=true] small{color:#d2eae0}
+.gallery .filters{margin:0;padding:12px 0 16px;display:flex;flex-wrap:wrap;gap:6px}
+.gallery .filter{font-weight:500;padding:7px 15px;min-height:35px;border:0;background:transparent;border-radius:9px}
+.gallery .filter.picked{background:#d8e9de;color:#104d3d;font-weight:650}
+.gallery .thumb.drawing{aspect-ratio:1.03;background:#eeeae1}
+.noPictures{grid-column:1/-1;display:grid;justify-items:center;gap:12px;color:var(--text);padding:60px 0}
+.noPictures button{font-weight:600;color:var(--forest);padding:10px 16px;background:var(--tint);border-radius:12px}
+.crossKind{background:#d6ebe1;color:#153e33}
+.viewerhead span{text-align:center}
+@media(min-width:800px){
+ .gallery .filters{gap:8px}
+ .gallery .kinds{max-width:440px}
+ .galleryTools{max-width:530px}
+ .pictip p{min-width:0}
+ .pictip .pairlink{flex-shrink:0}
+}
+@media(max-width:799px){
+ .galleryTools{gap:8px;margin-bottom:12px}
+ .galleryTools .paletteLink{padding:8px 12px;gap:6px}
+ .galleryTools .paletteLink b{font-size:14px}
+ .galleryTools .paletteLink small,.galleryTools .booklink small{font-size:11px}
+ .galleryTools .booklink{padding:6px 13px;gap:7px}
+ .galleryTools .fan i{width:clamp(11px,3.3vw,18px);height:26px}
+ .galleryTools .paletteLink>svg{display:none}
+ .kinds button{min-height:39px;font-size:15px}
+ .gallery .filters{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:3px 2px;padding:9px 0 12px}
+ .gallery .filter{min-height:32px;padding:5px 0;font-size:13px;white-space:nowrap}
+ .viewerhead span{font-size:11px}
+}
+@media(max-width:355px){
+ .galleryTools .paletteLink{padding:7px 9px}
+ .galleryTools .booklink{padding:6px 9px}
+ .galleryTools .fan{padding-right:0}
+ .galleryTools .fan i{width:10px}
+ .kinds button{gap:6px}
+}
+@media(max-height:480px){
+ .viewer .pictip{flex-wrap:wrap;padding-top:0;gap:4px}
+ .viewer .pictip p{max-height:10vh}
+ .viewer .pairlink{padding-block:3px}
+}
+@media(min-width:960px){
+ .gallery{display:grid;grid-template-columns:minmax(350px,440px) minmax(0,1fr);column-gap:24px}
+ .gallery>*{grid-column:1/-1;min-width:0}
+ .gallery .galleryTools{grid-row:2;grid-column:2;justify-self:end;margin-bottom:0}
+ .galleryTools .paletteLink{gap:16px}
+ .galleryTools .paletteLink,.galleryTools .booklink{padding-block:6px}
+ .gallery .kinds{grid-row:2;grid-column:1;align-self:center}
+}
