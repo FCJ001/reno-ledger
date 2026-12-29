@@ -1,6 +1,6 @@
-// Gallery revision R8W6.
+// Gallery revision W7N3.
 // Only the generic app and sealed images are cacheable. Never store cloud requests.
-const scope=self.registration.scope, cacheName='reno-ledger-shell-v1', release='e416820f61c3'
+const scope=self.registration.scope, cacheName='reno-ledger-shell-v1', release='49ffd252762f'
 // The build stamps release with the page hash. Cache the app shell under a
 // release-specific key so a deployment cannot keep serving an older page from
 // cache just because the network is slow.

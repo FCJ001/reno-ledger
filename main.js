@@ -63,7 +63,7 @@ function logo(){return document.querySelector('link[rel=icon]').href}
 function brand(){return `<div class="brand"><img class="logo" src="${logo()}" width="38" height="38" alt=""><span class="wordmark"><b>小加<i>和</i>小付</b><small>装修手账</small></span></div>`}
 function summary(s){
  let photo=media(7)
- return `<section class="hero"><div class="cover"><img alt="" data-image="${photo.id}"><div class="wash"></div><div class="cap"><div class="quiet">硬装总预算</div><div class="grand num ${fmt(s.total).length>8?'wide':''}"><span>¥</span>${fmt(s.total)}</div><div class="meta">${project.tags.map(esc).join('<i></i>')}</div></div></div>
+ return `<section class="hero"><div class="cover ${photo.ref?'':'uncropped'}"><img alt="" data-image="${photo.id}"><div class="wash"></div><div class="cap"><div class="quiet">硬装总预算</div><div class="grand num ${fmt(s.total).length>8?'wide':''}"><span>¥</span>${fmt(s.total)}</div><div class="meta">${project.tags.map(esc).join('<i></i>')}</div></div></div>
  <div class="split"><div><div class="muted">硬装直接费用</div>${money(s.direct)}</div>${act('reserve',`<div class="muted">备用金 ${fmt(data.reserve)}% ${icon('Pencil',13)}</div>${money(s.reserve)}`,'reserve','调整备用金比例')}</div></section>
  ${act('tab:1',icon('HandCoins',21)+`<span>已选 ${s.active} 项，省下 <strong class="num">${cash(s.saved)}</strong></span><span class="push">省钱清单 ${icon('ChevronRight',15)}</span>`,'savingline')}`
 }
@@ -142,17 +142,17 @@ const rooms=['全部','全屋','客餐厅','厨房','玄关','卧室','卫生间
 let filters, pictureOrder
 const getPics=()=>[...Array.from(originals.keys(),media),...album.filter(t=>!originals.has(t.id)).sort((a,b)=>b.id-a.id)]
 const sortpic=p=>!originals.has(p.id)?4.5:pictureOrder.get(p.id)??(pictureOrder.size+p.id)
-const roster=()=>getPics().filter(o=>room==='全部'||o.room===room||originals.get(o.id)?.collection===room||(room==='柜体'&&originals.get(o.id)?.cabinet)).sort((a,b)=>sortpic(a)-sortpic(b))
+const roster=()=>getPics().filter(o=>room==='全部'||o.room===room||originals.get(o.id)?.collection===room||originals.get(o.id)?.also?.includes(room)||(room==='柜体'&&originals.get(o.id)?.cabinet)).sort((a,b)=>sortpic(a)-sortpic(b))
 const lab=n=>originals.has(n)?originals.get(n).folio||String(n).padStart(2,'0'):'新增'
 function photoBtn(p){
- return act('view:'+p.id,`<div class="thumb ${p.plan?'drawing':''}"><img data-image="${p.id}" alt="" loading="lazy"><small>${p.ref&&originals.has(p.id)?'已替换':lab(p.id)}</small>${icon('Expand',15)}</div><div class="photoname"><span>${esc(p.name)}</span>${icon('ChevronRight',15)}</div>`,'photo','预览'+p.name)
+ return act('view:'+p.id,`<div class="thumb ${p.plan?'drawing':p.ref?'':'uncropped'}"><img data-image="${p.id}" alt="" loading="lazy"><small>${p.ref&&originals.has(p.id)?'已替换':lab(p.id)}</small>${icon('Expand',15)}</div><div class="photoname"><span>${esc(p.name)}</span>${icon('ChevronRight',15)}</div>`,'photo','预览'+p.name)
 }
 function gallery(){
  const pics=roster(),hasPlans=['全部','全屋'].includes(room)
  const visible=[...rooms.slice(0,4),...filters.slice(rooms.length),...rooms.slice(4)]
  const tabs=visible.map(r=>act('filter:'+r,esc(r),'filter '+(r===room?'picked':''))).join('')
  const sorted=pics.filter(p=>p.id>4)
- let plan=hasPlans?`<div class="planblock">${act('view:4',`<img data-image="4" alt=""><span>${icon('Expand',14)} 三维鸟瞰</span>`,'bird','预览全屋三维鸟瞰')}<div class="plandocs"><h3>全屋布局</h3>${[1,2,3].map((i,k)=>act('view:'+i,`<b class="num">0${i}</b>${['家具平面图','吊顶与空调风口','客厅尺寸图'][k]}${icon('ChevronRight',14)}`,'planlink','预览'+media(i).name)).join('')}</div></div>`:''
+ let plan=hasPlans?`<div class="planblock">${act('view:4',`<img data-image="4" alt=""><span>${icon('Expand',14)} 三维鸟瞰</span>`,'bird','预览全屋三维鸟瞰')}<div class="plandocs"><h3>全屋布局</h3>${[1,2,3].map((i,k)=>act('view:'+i,`<b class="num">0${i}</b>${esc(originals.get(i).name)}${icon('ChevronRight',14)}`,'planlink','预览'+media(i).name)).join('')}</div></div>`:''
  return `<section class="gallery"><div class="sectop"><div class="flex"><h1>设计图</h1><span class="count">${pics.length} 张</span></div>${act('upload',icon('Plus',18)+'上传图片','primary upload')}</div>
  ${hasPlans&&typeof project!=='undefined'&&project?.book?act('book',icon('Download',17)+'下载全屋 PDF　'+project.book.pages+' 页 · '+project.book.size+' MB','booklink'):''}
  <div class="filters">${tabs}</div><div class="galgrid">${plan}${sorted.map(photoBtn).join('')}</div>
@@ -177,7 +177,7 @@ function openPic(n,showBase=false,detailView=''){
  <div class="stage" id="stage"><div class="canvas"><img alt="${esc(p.name)}" data-image="${p.id}" ${extra?'data-detail="'+esc(extra.view)+'"':preview?'data-original':''}></div><div class="photoStatus" role="status" hidden></div></div>
  ${arr.length>1?ib('prev','ChevronLeft','上一张','pg prev',23)+ib('next','ChevronRight','下一张','pg next',23):''}
  ${note}
- <div class="film">${arr.slice(Math.max(0,Math.min(ix-3,arr.length-7)),Math.max(0,Math.min(ix-3,arr.length-7))+7).map(t=>act('view:'+t.id,'<img alt="" data-image="'+t.id+'">','frame '+(t.id===n?'current':''),'查看'+t.name)).join('')}</div>
+ <div class="film">${arr.slice(Math.max(0,Math.min(ix-3,arr.length-7)),Math.max(0,Math.min(ix-3,arr.length-7))+7).map(t=>act('view:'+t.id,'<img alt="" data-image="'+t.id+'">','frame '+(t.ref?'':'uncropped ')+(t.id===n?'current':''),'查看'+t.name)).join('')}</div>
  <div class="photoactions">${act('zoom',icon('ZoomIn',19)+'放大','zbtn')}${revertButton}${preview?'':act('replace',icon('Replace',18)+'替换图片','replace')}</div>`,'viewer')
  const stage=$('#stage')
  let x=0,y=0
@@ -377,6 +377,10 @@ function adjust(kind,id=''){
   input('q','工程量',row.q,'')+input('u','单位',row.u,'','text','unit')+input('p','单价',row.p,'元')}</div>`
   fields+=`<label class="inp"><span>费用说明</span><textarea data-in="t" rows="2" maxlength="250">${esc(row.t)}</textarea></label>`
   help=cab?'组数填 0 即可不计入本项。':'数量填 0 即可暂不计入预算。'
+  const tip=cab&&project.guide?.[row.id]
+  if(tip&&initial.cabs.some(o=>o.id===row.id&&row.n===o.n)){
+   fields+='<p class="fieldhint"><b>方案参考</b>　'+esc(tip)+'</p>'
+  }
   const hit=rec(data).offers.find(o=>o.item===row.id&&o.on)
   if(hit)help='已选「'+esc(hit.n)+'」，保存时按较低价格计算。'
  }
@@ -850,7 +854,7 @@ function backup(){
  ${act('print',icon('Printer',21)+'打印预算或另存为 PDF '+icon('ChevronRight',16),'backuprow')}
  ${act('reset',icon('RotateCcw',21)+'一键重置 '+icon('ChevronRight',16),'backuprow')}
  <p class="note">预算备份含省钱选项。图片可在「设计图」中逐张下载。</p>
- <p class="note">页面版本：R8W6</p>`)
+ <p class="note">页面版本：W7N3</p>`)
 }
 async function copyLink(){
  try{await navigator.clipboard.writeText(location.href);close();notify('已复制共享链接，请只发给共同编辑的人')}
@@ -875,7 +879,7 @@ async function start(){
  try{
    store=await createStore(code)
    const raw=await store.initial()
-   initial=raw.initial;groups=raw.groups;project={title:raw.title,model:raw.model,summary:raw.summary,tags:raw.tags,book:raw.book}
+   initial=raw.initial;groups=raw.groups;project={title:raw.title,model:raw.model,summary:raw.summary,tags:raw.tags,guide:raw.guide,book:raw.book}
    originals=new Map(raw.originals.map(p=>[p.id,p]))
    pictureOrder=new Map(raw.order.map((id,i)=>[id,i+1]))
    filters=[...new Set([...rooms,...raw.originals.map(p=>p.collection).filter(Boolean),'柜体'])]

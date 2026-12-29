@@ -331,3 +331,13 @@ img[data-image]:not([src]){opacity:0}img.imgfail{opacity:1!important;font-size:1
 .viewer .stage{position:relative}
 .photoStatus{position:absolute;top:8px;left:50%;transform:translateX(-50%);white-space:nowrap;padding:7px 14px;border-radius:22px;font-size:13px;line-height:20px;background:rgba(26,48,42,.91);color:#e3f3ed}
 .photoStatus .retryPhoto{display:flex;align-items:center;gap:7px;padding:6px;color:inherit;font-size:14px}
+
+.photoname{flex:1;width:100%}
+.photoname span{white-space:normal;word-break:auto-phrase;text-wrap:balance;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3}
+.photoname svg{flex:none}
+@media(min-height:520px){.viewerhead span{display:block}}
+@media(max-width:390px){.viewerhead b{font-size:14px;white-space:normal;text-align:center;text-wrap:balance;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}}
+.cover.uncropped img{object-fit:contain;object-position:right center}
+.thumb.uncropped{background:#f2eee8}
+.thumb.uncropped img,.frame.uncropped img{object-fit:contain;object-position:center;transform:none}
+.photo:hover .thumb.uncropped img,.photo:hover .thumb.drawing img{transform:none}
