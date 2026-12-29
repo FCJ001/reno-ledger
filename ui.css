@@ -497,3 +497,11 @@ img[data-image]:not([src]){opacity:0}img.imgfail{opacity:1!important;font-size:1
  .galleryTools .paletteLink,.galleryTools .booklink{padding-block:6px}
  .gallery .kinds{grid-row:2;grid-column:1;align-self:center}
 }
+
+.basis{font-size:13px;color:#555346;margin:0 0 10px;line-height:1.6}
+.basis summary{cursor:pointer;padding:6px 2px;color:#4b584a;font-weight:600}
+.basis[open]{border-bottom:1px solid #dedcd3;padding-bottom:10px}
+.basis p,.basisNote{margin:5px 0 0;line-height:1.65;font-size:13px;text-wrap:pretty;color:#535446}
+.basis p b{margin-right:.65em;color:#344738}
+.basisNote{margin:12px 2px 4px}
+.rowname .designNotice{display:block;white-space:normal;color:var(--ink);font-size:12px;line-height:1.5;font-weight:450;text-wrap:pretty}

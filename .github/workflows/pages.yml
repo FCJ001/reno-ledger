@@ -1,0 +1,40 @@
+name: Publish encrypted ledger
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: pages
+  cancel-in-progress: false
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Stage verified public files
+        run: |
+          set -euo pipefail
+          files=.github/pages.sha256
+          sha256sum --check --strict --quiet "$files"
+          mkdir _site
+          awk '{print $2}' "$files" | rsync --files-from=- -a ./ _site/
+          (cd _site && sha256sum --check --strict --quiet ../"$files")
+          test -z "$(find _site -type l -print -quit)"
+          test "$(du -sb _site | cut -f1)" -lt 1069000000
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: _site
+  deploy:
+    needs: build
+    permissions:
+      pages: write
+      id-token: write
+    runs-on: ubuntu-latest
+    environment: github-pages
+    steps:
+      - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

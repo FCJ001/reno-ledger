@@ -1,6 +1,6 @@
-// Gallery revision K6M8.
+// Gallery revision S9R5.
 // Only the generic app and sealed images are cacheable. Never store cloud requests.
-const scope=self.registration.scope, cacheName='reno-ledger-shell-v1', release='357ca384d77f'
+const scope=self.registration.scope, cacheName='reno-ledger-shell-v1', release='e6532122ed79'
 // The build stamps release with the page hash. Cache the app shell under a
 // release-specific key so a deployment cannot keep serving an older page from
 // cache just because the network is slow.
@@ -11,17 +11,27 @@ self.addEventListener('activate',event=>event.waitUntil(Promise.all([
  // Upgrade the offline shell without clearing previously viewed images
  // or interrupting an open edit on an older page.
  caches.open(cacheName).then(async c=>{
-  for(const req of await c.keys())if(req.url.startsWith(scope+'?shell=')&&req.url!==shellKey)await c.delete(req)
   return page(c,scope,'no-cache')
  }).catch(()=>{})
 ])))
 async function page(cache,url,mode){
  const res=await fetch(url,{cache:mode,credentials:'omit',redirect:'error'})
  if(res.ok&&res.headers.get('content-type')?.includes('text/html')){
-  const fresh=res.clone(), legacy=res.clone()
-  await cache.put(shellKey,fresh).catch(()=>{})
-  // Keep the unversioned key for offline fallback after a release change.
-  await cache.put(scope,legacy).catch(()=>{})
+  // A CDN edge can serve a previous page just after the worker has updated.
+  // Never relabel those bytes or discard the last working offline shell.
+  const digest=await crypto.subtle.digest('SHA-256',await res.clone().arrayBuffer())
+  const tag=Array.from(new Uint8Array(digest,0,6),x=>x.toString(16).padStart(2,'0')).join('')
+  if(tag!==release){
+   if(tag==='357ca384d77f')return (await cache.match(shellKey))||res
+   return res
+  }
+  try{
+   await cache.put(shellKey,res.clone())
+   await cache.put(scope,res.clone())
+   for(const req of await cache.keys()){
+    if(req.url.startsWith(scope+'?shell=')&&req.url!==shellKey)await cache.delete(req)
+   }
+  }catch{}
  }
  return res
 }

@@ -94,7 +94,7 @@ function estimateBody(){
  const costs=(label,get)=>pair(label,q.tiers.map(t=>cash(get(t))))
  const header=pair('',q.tiers.map(t=>esc(t.name)))
  const differences=pair('直接费变化',q.tiers.map(t=>diff(t.net)))
- const totals=costs('上版合计',t=>t.previous.total)+pair('本次增加',q.tiers.map(t=>diff(t.increase.total)))+costs('新直接费',t=>t.now.direct)+costs('备用金 8%',t=>t.now.reserve)+costs('新合计',t=>t.now.total)
+ const totals=costs('原基础合计',t=>t.previous.total)+pair('原已增列',q.tiers.map(t=>diff(t.increase.total)))+costs('原直接费',t=>t.now.direct)+costs('备用金 8%',t=>t.now.reserve)+costs('沿用合计',t=>t.now.total)
  const line=entry=>{
   const r=sample.get(entry.id),old=mine.get(entry.id)
   const spec=r.area!=null?fmt(r.w)+' × '+fmt(r.h)+' m × '+r.q+' 组，投影 '+fmt(r.area)+' ㎡':fmt(r.q)+esc(r.u)
@@ -104,7 +104,7 @@ function estimateBody(){
   const oldValue=old?esc(old.n)+' '+money(old.amt):'未单列'
   return '<details><summary>'+pair(entry.code+' '+r.n,entry.delta.map(diff))+'</summary><div class="estNote"><p>'+price+'</p>'+prior+'<p>本项估算　'+total.join(' / ')+'</p><p>手账同项　'+oldValue+'</p><p>'+esc(r.t)+'</p></div></details>'
  }
- return '<p class="estScope">'+esc(q.scope)+'</p><section class="estTotals">'+header+totals+'</section><p class="estMeta">增额含备用金。款式调整沿用原估算，差价待核。</p>'+
+ return '<p class="estScope">'+esc(tones.budgetNote)+' '+esc(q.scope)+'</p><section class="estTotals">'+header+totals+'</section><p class="estMeta">增额含备用金。款式调整沿用原估算，差价待核。</p>'+
  '<div class="estMine"><h3>与我的手账核对</h3>'+pair('含备用金',['我的手账','实用估算'])+pair('全屋合计',[cash(saved.total),cash(estimate.total)])+pair('相关行小计',[cash(sumFor(mine,keys)),cash(sumFor(sample,keys))])+
  pair('原增项',[cash(sumFor(mine,q.keys)),cash(sumFor(sample,q.keys))])+
  '<p>实用估算与手账相关行相差 '+diff(round(compare,2))+'，按项目编号核对，不含备用金。个人改价、另加项目和选项可能影响总额。请勿直接叠加。</p></div>'+
@@ -120,7 +120,7 @@ function summary(s){
  let photo=media(7)
  return `<section class="hero"><div class="cover ${photo.ref?'':'uncropped'}"><img alt="" data-image="${photo.id}"><div class="wash"></div><div class="cap"><div class="quiet">我的硬装预算</div><div class="grand num ${fmt(s.total).length>8?'wide':''}"><span>¥</span>${fmt(s.total)}</div><div class="meta">${project.tags.map(esc).join('<i></i>')}</div></div></div>
  <div class="split"><div><div class="muted">硬装直接费用</div>${money(s.direct)}</div>${act('reserve',`<div class="muted">备用金 ${fmt(data.reserve)}% ${icon('Pencil',13)}</div>${money(s.reserve)}`,'reserve','调整备用金比例')}</div></section>
- ${tab===0?estimateLink():''}
+ ${tab===0?'<p class="basisNote">'+esc(tones.budgetNote)+'</p>'+estimateLink():''}
  ${act('tab:1',icon('HandCoins',21)+`<span>已选 ${s.active} 项，省下 <strong class="num">${cash(s.saved)}</strong></span><span class="push">省钱清单 ${icon('ChevronRight',15)}</span>`,'savingline')}`
 }
 function mark(g){return `<span class="mark" style="--h:${g.color}">${icon(g.icon,19)}</span>`}
@@ -131,6 +131,11 @@ function categories(s){
  <div class="ruler" aria-hidden="true">${s.cats.map(g=>g.value?`<span style="background:${g.color};flex:${g.value}"></span>`:'').join('')}</div>
  <div class="categories">${s.cats.map(g=>act('cat:'+g.id,mark(g)+`<span class="gname">${g.name}</span><span class="pct num">${share(g).toFixed(1)}%</span>${money(g.value)}${icon('ChevronRight',15)}`,'cat '+(active===g.id?'here':''))).join('')}</div>
  <p class="scope">占比按直接费用计算。含定制、厨卫及中央空调，不含家具、软装、后配家电和已封好的窗。</p></section>`
+}
+function designNotice(row){
+ if(!tones.costAdvisories?.[row.id])return ''
+ const item=initial.cabs.find(o=>o.id===row.id)||initial.items.find(o=>o.id===row.id)
+ return item&&item.n===row.n?tones.costAdvisories[row.id]:''
 }
 function detailView(s){
  let g=s.cats.find(o=>o.id===active),cab=active===0
@@ -144,7 +149,7 @@ function detailView(s){
  let dims=cab?`${fmt(o.w)} × ${fmt(o.h)} 米 · ${o.q} 组`:`${fmt(o.q)} ${esc(o.u)} × ${fmt(o.p)} 元`
  let saved=cab?0:round(o.base-o.amt,2)
  let vals=cab?[fmt(o.w),fmt(o.h),o.q,o.area.toFixed(2)]:[fmt(o.q)+' '+esc(o.u),fmt(o.p),saved>0?'−'+fmt(saved):'—']
- return act('item:'+o.id,`<span class="rowname">${esc(o.n)}<em class="mob">${dims}${saved>0?' · 省 '+fmt(saved):''}</em></span>${vals.map(v=>`<span class="num desk">${v}</span>`).join('')}<b class="num"><i class="mob">¥</i>${fmt(o.amt)}</b><span class="pen">${icon('Pencil',15)}</span>`,'trow','编辑'+o.n)
+ return act('item:'+o.id,`<span class="rowname">${esc(o.n)}${designNotice(o)?'<small class="designNotice">'+esc(designNotice(o))+'</small>':''}<em class="mob">${dims}${saved>0?' · 省 '+fmt(saved):''}</em></span>${vals.map(v=>`<span class="num desk">${v}</span>`).join('')}<b class="num"><i class="mob">¥</i>${fmt(o.amt)}</b><span class="pen">${icon('Pencil',15)}</span>`,'trow','编辑'+o.n)
  }).join('')
  return `<section class="paper mainpaper details">${top}${prices}
  <div class="itemtable ${cab?'cabinets':''}"><div class="trow tlabels desk">${head.map(x=>`<span>${x}</span>`).join('')}<span></span></div>
@@ -306,6 +311,7 @@ function gallery(){
  const empty='<div class="noPictures">这里还没有'+kindName(plans)+act('filter:全部','查看全部'+kindName(plans),'')+'</div>'
  return `<section class="gallery"><div class="sectop"><h1>设计图</h1>${act('upload',icon('Plus',18)+'上传图片','primary upload')}</div>
  <div class="galleryTools">${paletteLink()}${download}</div>
+ ${tones?.basis?'<details class="basis"><summary>'+esc(tones.basis[0])+'</summary>'+tones.basis.slice(1).map(([k,v])=>'<p><b>'+esc(k)+'</b>'+esc(v)+'</p>').join('')+'</details>':''}
  <div class="kinds" role="group" aria-label="图纸类型">${kinds}</div>
  <div class="filters" role="group" aria-label="所属空间">${tabs}</div>
  <div class="galgrid">${pics.length?pics.map(photoBtn).join(''):empty}</div>
@@ -524,11 +530,29 @@ async function downloadBook(el){
   // PDF and gallery share lossless streams. Use only the authenticated
   // static originals, even when this household has replaced a picture.
   const {id,name,base,slices,bytes,images=[]}=project.book
-  const update=new Uint8Array(await store.staticData(id))
-  let parts=[update]
-  if(base){
-   const sources=[new Uint8Array(await store.staticData(base)),update]
-   for(const key of images)sources.push(new Uint8Array(await store.staticData(key)))
+  // Fetch at most three streams at a time, preserving their manifest order.
+  const ac=new AbortController(), keys=[base,id,...images], sources=[]
+  let next=0, completed=0
+  const total=keys.filter(Boolean).length
+  async function loadParts(){
+   while(next<keys.length){
+    const slot=next++, key=keys[slot]
+    if(!key)continue
+    for(let pass=0;;pass++){
+     try{
+      sources[slot]=new Uint8Array(await store.staticData(key,pass>0,ac.signal))
+      break
+     }catch(e){
+      if(pass||ac.signal.aborted||navigator.onLine===false)throw e
+     }
+    }
+    el.textContent='加载图册 '+(++completed)+' / '+total
+   }
+  }
+  try{await Promise.all(Array.from({length:Math.min(3,total)},loadParts))}
+  finally{ac.abort()}
+  let parts=[sources[1]]
+  if(slices){
    parts=slices.map(([slot,start,end])=>{
     const source=sources[slot]
     if(!source||start<0||end>source.length||start>=end)throw Error('invalid range')
@@ -617,8 +641,8 @@ function adjust(kind,id=''){
   input('q','工程量',row.q,'')+input('u','单位',row.u,'','text','unit')+input('p','单价',row.p,'元')}</div>`
   fields+=`<label class="inp"><span>费用说明</span><textarea data-in="t" rows="2" maxlength="250">${esc(displayRow(row).t)}</textarea></label>`
   help=cab?'组数填 0 即可不计入本项。':'数量填 0 即可暂不计入预算。'
-  const tip=cab&&project.guide?.[row.id]
-  if(tip&&initial.cabs.some(o=>o.id===row.id&&displayRow(row).n===o.n)){
+  const tip=(cab||designNotice(row))&&project.guide?.[row.id]
+  if(tip&&(cab?initial.cabs:initial.items).some(o=>o.id===row.id&&displayRow(row).n===o.n)){
    fields+='<p class="fieldhint"><b>方案参考</b>　'+esc(tip)+'</p>'
   }
   const hit=rec(data).offers.find(o=>o.item===row.id&&o.on)
@@ -1153,7 +1177,7 @@ function backup(){
  ${act('print',icon('Printer',21)+'打印预算或另存为 PDF '+icon('ChevronRight',16),'backuprow')}
  ${act('reset',icon('RotateCcw',21)+'一键重置 '+icon('ChevronRight',16),'backuprow')}
  <p class="note">预算备份含省钱选项。图片可在「设计图」中逐张下载。</p>
- <p class="note">页面版本：K6M8</p>`)
+ <p class="note">页面版本：S9R5</p>`)
 }
 async function copyLink(){
  try{await navigator.clipboard.writeText(location.href);close();notify('已复制共享链接，请只发给共同编辑的人')}
