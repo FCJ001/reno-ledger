@@ -16,8 +16,20 @@ const diff=n=>(n>0?'+':n<0?'−':'')+cash(Math.abs(n))
 const signed=n=>`<span class="num ${n<=0?'green':'rise'}">${diff(n)}</span>`
 let data=null,changes=[],ok=true,draft,session='',picks=[],tab=2,active=0,detail=false,search='',room='全部',viewer=0,zoom=1,editingPhoto=null,photoCache=new Map(),flashTimer
 const mobile=window.matchMedia('(max-width: 799px)')
+// Display revised template labels only for exact old defaults. Never migrate
+// saved rows, history, amounts or pending drafts when the design changes.
+function displayRow(row){
+ const alias=project?.labels?.[row.id]
+ if(!alias)return row
+ const shown={...row}
+ for(const key of ['n','t']){
+  const pair=alias[key]
+  if(pair&&row[key]===pair[0])shown[key]=pair[1]
+ }
+ return shown
+}
 function rec(d){
- const cabs=d.cabs.map(o=>({...o,area:round(o.w*o.h*o.q,2)}))
+ const cabs=d.cabs.map(o=>({...displayRow(o),area:round(o.w*o.h*o.q,2)}))
  const area=sum(cabs.map(o=>o.area))
  const base={cab:round(d.rate*area,2)}
  const qty={cab:area}
@@ -29,12 +41,12 @@ function rec(d){
   let old=o.count!==null?Math.min(base[o.item],round(linked.p*q,2)):base[o.item]
   let offer=round(o.price*q+o.extra,2),cut=Math.max(0,round(old-offer,2))
   if(o.on)net[o.item]=round(base[o.item]-cut,2)
-  return {...o,q,old,offer,cut}
+  return {...displayRow(o),q,old,offer,cut}
  })
  const cost=offers.find(o=>o.id===19)
  const unit=cost.on&&cost.cut>0?cost.price:d.rate
  cabs.forEach(o=>o.amt=round(o.area*unit,2))
- const rows=d.items.map(o=>({...o,base:base[o.id],amt:net[o.id],opt:offers.find(v=>v.item===o.id)}))
+ const rows=d.items.map(o=>({...displayRow(o),base:base[o.id],amt:net[o.id],opt:offers.find(v=>v.item===o.id)}))
  const cats=groups.map(g=>{let sub=g.id===0?cabs:rows.filter(o=>o.g===g.id);return {...g,rows:sub,value:g.id===0?net.cab:sum(sub.map(o=>o.amt))}})
  const direct=sum(cats.map(c=>c.value)),reserve=round(direct*d.reserve/100)
  return {direct,reserve,total:sum([direct,reserve]),cabs,area,base,net,unit,cats,offers,active:offers.filter(o=>o.on).length,saved:sum(offers.map(o=>o.on?o.cut:0))}
@@ -173,8 +185,8 @@ function showPalette(key){
  if(!restoring)cardScroll=0
  const phrases=t=>esc(t).split(/(?<=[、，。])/).map(v=>'<span>'+v+'</span>').join('')
  const chips=t.colors.map(c=>'<li>'+chip(c)+'<div><div class="colorKey"><b><em>'+esc(c[0])+'</em>'+esc(c[1])+'</b><code>'+esc(c[2])+'</code></div><p>'+phrases(c[3])+'</p></div></li>').join('')
- const band=t.colors.map((c,i)=>'<i style="flex:'+([18,30,22,20,7,1,2][i])+';background-color:'+c[2]+'"></i>').join('')
- const bars=t.ratio.map(([pct,n,c])=>'<div><b>'+pct+'%</b> '+esc(n)+'<small>'+esc(c)+'</small></div>').join('')
+ const band=t.groups.map(([,codes])=>'<span>'+codes.split(' / ').map(code=>'<i style="background-color:'+t.colors.find(c=>c[0]===code)[2]+'"></i>').join('')+'</span>').join('')
+ const bars=t.groups.map(([n,c])=>'<div><b>'+esc(n)+'</b>'+'<small>'+esc(c)+'</small></div>').join('')
  const list=rows=>rows.map(([n,info])=>'<div class="zone"><b>'+esc(n)+'</b><p>'+esc(info)+'</p></div>').join('')
  const refs=t.boards.map((b,i)=>act('board:'+i,'<b>'+esc(b.view)+'</b>'+esc(b.name)+icon('ChevronRight',14),'boardLink')).join('')
  const title='<div class="dialogtop"><h2>全屋配色</h2>'+ib('close','X','返回')+'</div>'
@@ -184,7 +196,7 @@ function showPalette(key){
   return '<div>'+chip(c)+'<strong>'+esc(c[0])+' '+esc(c[1])+'</strong><span>'+esc(cell.slice(2))+'</span></div>'
  }).join('')+'</section>':''
  const intro='<h3>'+esc(t.title)+'</h3><p class="daylight">'+esc(t.light)+'</p><p class="sampleNotice">'+esc(t.note)+'</p>'
- const ratios='<h4>视觉比例</h4><div class="ratioBand">'+band+'</div><div class="ratioLine">'+bars+'</div><p class="sampleNotice">仅作视觉参考，不按面积分配。</p>'
+ const ratios='<h4>用色搭配</h4><div class="ratioBand">'+band+'</div><div class="ratioLine">'+bars+'</div><p class="sampleNotice">浅底铺开，木色统一，织物和小件分层搭配。</p>'
  const zones='<h4>分区用色</h4>'+list(t.areas)+'<h4>现场对板</h4>'+list(t.samples)
  dialog(title+'<div class="dialogbody">'+intro+context+'<ul class="colorSet">'+chips+'</ul>'+ratios+'<p class="blend">'+esc(t.blend)+'</p>'+zones+'</div><div class="colorFoot">'+refs+'</div>','tones'+(key?':'+key:''))
  $('.tones .dialogbody').scrollTop=cardScroll
@@ -441,9 +453,9 @@ function adjust(kind,id=''){
  }else if(kind==='deal'){
   title='修改省钱项';row=draft.deals.find(o=>o.id===+id)
   const hit=rec(data).offers.find(o=>o.id===+id)
-  lead=`<div class="subheading">${esc(row.n)}</div>`
+  lead=`<div class="subheading">${esc(displayRow(row).n)}</div>`
   fields=`<div class="inrow">${row.count!==null?input('count','采用数量',row.count,row.u):''}${input('price',id==='17'?'工具耗材总价':'替代单价',row.price,id==='17'?'元':'元/'+row.u)}${row.id===19?'':input('extra','额外费用',row.extra,'元')}</div><label class="adopt"><input type="checkbox" id="on" ${row.on?'checked':''}>计入省钱清单</label>`
-  help=esc(row.t)+' 当前比较 '+fmt(hit.q)+' '+esc(row.u)+'。'
+  help=esc(displayRow(row).t)+' 当前比较 '+fmt(hit.q)+' '+esc(row.u)+'。'
  }else{
   cab=kind==='add'?active===0:id.startsWith('b')
   const bag=cab?draft.cabs:draft.items
@@ -452,19 +464,20 @@ function adjust(kind,id=''){
    bag.push(row)
   }else row=bag.find(x=>x.id===id)
   title=kind==='add'?(cab?'新增柜体':'新增项目'):cab?'编辑柜体':'编辑施工项目'
-  fields=input('n','项目名称',row.n,'','text')+`<div class="inrow">${cab?
+  fields=input('n','项目名称',displayRow(row).n,'','text')+`<div class="inrow">${cab?
   input('w','宽度',row.w,'米')+input('h','高度',row.h,'米')+input('q','组数',row.q,'组'):
   input('q','工程量',row.q,'')+input('u','单位',row.u,'','text','unit')+input('p','单价',row.p,'元')}</div>`
-  fields+=`<label class="inp"><span>费用说明</span><textarea data-in="t" rows="2" maxlength="250">${esc(row.t)}</textarea></label>`
+  fields+=`<label class="inp"><span>费用说明</span><textarea data-in="t" rows="2" maxlength="250">${esc(displayRow(row).t)}</textarea></label>`
   help=cab?'组数填 0 即可不计入本项。':'数量填 0 即可暂不计入预算。'
   const tip=cab&&project.guide?.[row.id]
-  if(tip&&initial.cabs.some(o=>o.id===row.id&&row.n===o.n)){
+  if(tip&&initial.cabs.some(o=>o.id===row.id&&displayRow(row).n===o.n)){
    fields+='<p class="fieldhint"><b>方案参考</b>　'+esc(tip)+'</p>'
   }
   const hit=rec(data).offers.find(o=>o.item===row.id&&o.on)
   if(hit)help='已选「'+esc(hit.n)+'」，保存时按较低价格计算。'
  }
  wrap(title,lead+`<div class="formset">${fields}</div><p class="fieldhint">${help}</p><div class="trial" id="trial"></div>`,okbar(kind==='add'?'保存项目':'保存修改'),'editor')
+ const saved={n:row.n,t:row.t},shown={...displayRow(row)}
  const apply=()=>{let error=''
   sheet.querySelectorAll('[data-in]').forEach(field=>{
    const name=field.dataset.in,s=field.value.trim(),numeric=!['n','u','t'].includes(name)
@@ -480,7 +493,7 @@ function adjust(kind,id=''){
    }else{
     ok=name==='t'||s.length>0
     if(!ok)error='请填写项目名称和计量单位。'
-    if(ok)row[name]=s
+    if(ok)row[name]=Object.hasOwn(saved,name)&&s===shown[name]?saved[name]:s
    }
    field.setAttribute('aria-invalid',String(!ok))
   })
@@ -499,7 +512,7 @@ function adjust(kind,id=''){
   else if(cab){before=a.cabs.find(o=>o.id===row.id)?.amt||0;after=b.cabs.find(o=>o.id===row.id).amt}
   const line=(name,x,y)=>`<div class="recalc"><span>${name}</span><span class="num">${cash(x)}</span>${icon('ArrowRight',15)}<strong class="num">${cash(y)}</strong></div>`
   tr.innerHTML=`<h3>修改预览</h3>${line(label,before,after)}${line('总预算',a.total,b.total)}<div class="change"><span>含备用金</span><b class="${delta>0?'rise':'green'}">${delta===0?'总预算不变':(delta>0?'多支出 ':'少支出 ')+cash(Math.abs(delta))}</b></div>`
-  picks=[kind==='rate'?'定制单价 '+fmt(data.rate)+' → '+fmt(row.rate)+' 元/㎡':kind==='reserve'?'备用金 '+fmt(data.reserve)+'% → '+fmt(row.reserve)+'%':(kind==='add'?'新增':'修改')+' · '+row.n]
+  picks=[kind==='rate'?'定制单价 '+fmt(data.rate)+' → '+fmt(row.rate)+' 元/㎡':kind==='reserve'?'备用金 '+fmt(data.reserve)+'% → '+fmt(row.reserve)+'%':(kind==='add'?'新增':'修改')+' · '+displayRow(row).n]
  }
  sheet.oninput=apply
  apply()
@@ -529,7 +542,7 @@ function budgetAction(k,id,el){
  case 'rate':case 'item':case 'deal':case 'add':case 'reserve':adjust(k,id);break
  case 'search':finder();break
  case 'apply':if(draft)commit(draft,picks[0]);break
- case 'toggle':{let d=clone(data);const v=d.deals.find(x=>x.id===+id);v.on=!v.on;commit(d,(v.on?'采用':'取消')+' · '+v.n);break}
+ case 'toggle':{let d=clone(data);const v=d.deals.find(x=>x.id===+id);v.on=!v.on;commit(d,(v.on?'采用':'取消')+' · '+displayRow(v).n);break}
  case 'undo':askUndo();break
  case 'earlier':moreHistory();break
  case 'csv':moreHistory(true);break
@@ -934,7 +947,7 @@ function backup(){
  ${act('print',icon('Printer',21)+'打印预算或另存为 PDF '+icon('ChevronRight',16),'backuprow')}
  ${act('reset',icon('RotateCcw',21)+'一键重置 '+icon('ChevronRight',16),'backuprow')}
  <p class="note">预算备份含省钱选项。图片可在「设计图」中逐张下载。</p>
- <p class="note">页面版本：N6H2</p>`)
+ <p class="note">页面版本：C7M4</p>`)
 }
 async function copyLink(){
  try{await navigator.clipboard.writeText(location.href);close();notify('已复制共享链接，请只发给共同编辑的人')}
@@ -959,7 +972,7 @@ async function start(){
  try{
    store=await createStore(code)
    const raw=await store.initial()
-   tones=raw.palette;initial=raw.initial;groups=raw.groups;project={title:raw.title,model:raw.model,summary:raw.summary,tags:raw.tags,guide:raw.guide,book:raw.book}
+   tones=raw.palette;initial=raw.initial;groups=raw.groups;project={title:raw.title,model:raw.model,summary:raw.summary,tags:raw.tags,guide:raw.guide,book:raw.book,labels:raw.previousLabels}
    originals=new Map(raw.originals.map(p=>[p.id,p]))
    pictureOrder=new Map(raw.order.map((id,i)=>[id,i+1]))
    filters=[...new Set([...rooms,...raw.originals.map(p=>p.collection).filter(Boolean),'柜体'])]
