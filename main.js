@@ -233,7 +233,8 @@ function roster(plan=plans,items=roomPictures()){
 const lab=n=>originals.has(n)?originals.get(n).folio||String(n).padStart(2,'0'):'新增'
 function photoBtn(p){
  const label=p.featured?p.folio:p.view||(p.ref&&originals.has(p.id)?'已替换':lab(p.id))
- const thumb='<div class="thumb '+(isPlan(p)?'drawing':p.ref?'':'uncropped')+'"><img '+imageAttrs(p)+' alt="" loading="lazy"><small>'+esc(label)+'</small>'+icon('Expand',15)+'</div>'
+ const trial=p.notice?'<em class="trialTag">'+esc(p.notice.includes('三维试排示意')?'三维试排示意 · 非写实':'试排待复尺')+'</em>':''
+ const thumb='<div class="thumb '+(isPlan(p)?'drawing':p.ref?'':'uncropped')+'"><img '+imageAttrs(p)+' alt="" loading="lazy"><small>'+esc(label)+'</small>'+icon('Expand',15)+trial+'</div>'
  const name='<div class="photoname"><span>'+esc(p.name)+'</span>'+icon('ChevronRight',15)+'</div>'
  return act(routeFor(p),thumb+name,p.featured?'photo featured':'photo','预览'+p.name)
 }
@@ -307,13 +308,16 @@ function gallery(){
   return '<button type="button" data-do="kind:'+Number(plan)+'" aria-pressed="'+(plan===plans)+'">'+icon(plan?'PencilRuler':'Images',18)+kindName(plan)+'<small>'+count+'</small></button>'
  }).join('')
  const book=typeof project!=='undefined'&&project?.book
- const download=book?act('book',icon('Download',18)+'<span>全屋 PDF<small>'+book.pages+' 页 · '+book.size+' MB</small></span>','booklink','下载全屋 PDF'):''
+ const lite=typeof project!=='undefined'&&project?.bookLite
+ const bookBtn=(key,b,label)=>b?act(key,icon('Download',18)+'<span>'+label+'<small>'+b.pages+' 页 · '+b.size+' MB</small></span>','booklink'+(key==='bookLite'?' lite':''),'下载'+label):''
+ const download=book?'<div class="booklinks">'+bookBtn('book',book,'全屋 PDF')+bookBtn('bookLite',lite,'手机轻量版 PDF')+'</div>':''
  const empty='<div class="noPictures">这里还没有'+kindName(plans)+act('filter:全部','查看全部'+kindName(plans),'')+'</div>'
  return `<section class="gallery"><div class="sectop"><h1>设计图</h1>${act('upload',icon('Plus',18)+'上传图片','primary upload')}</div>
  <div class="galleryTools">${paletteLink()}${download}</div>
  ${tones?.basis?'<details class="basis"><summary>'+esc(tones.basis[0])+'</summary>'+tones.basis.slice(1).map(([k,v])=>'<p><b>'+esc(k)+'</b>'+esc(v)+'</p>').join('')+'</details>':''}
  <div class="kinds" role="group" aria-label="图纸类型">${kinds}</div>
  <div class="filters" role="group" aria-label="所属空间">${tabs}</div>
+ ${tones?.roomNotes?.[room]?'<p class="roomnote">'+icon('Info',16)+'<span>'+esc(tones.roomNotes[room])+'</span></p>':''}
  <div class="galgrid">${pics.length?pics.map(photoBtn).join(''):empty}</div>
  <p class="foothelp">${icon('ShieldCheck',16)}<span>点开图片可放大、下载或替换。修改后，其他设备也能看到。</span></p></section>`
 }
@@ -365,7 +369,9 @@ function openPic(n,showBase=false,detailView=''){
  const nextStep=steps?ib('next','ChevronRight','下一张','diagramStep',19):''
  const note=caption||compare||pageLink||detailLink||steps?`<div class="pictip"><p>${esc(caption||'当前为方案原图')}</p>${prevStep}${detailLink}${pageLink}${compare}${estimate}${nextStep}</div>`:''
  const revertButton=p.ref?act('revert',base?icon('Undo2',17)+'恢复原图':icon('Trash2',17)+'移除','rvbtn'):''
+ const warn=p.notice?'<div class="warnbar" role="note">'+icon('CircleAlert',17)+'<span>'+esc(p.notice)+'</span></div>':''
  dialog(`<div class="viewerhead">${ib('close','X','关闭预览','',22)}<div><b>${esc(p.name)}</b><small class="photoStatus" role="status" hidden></small><span>${kindName(viewerPlans)} · ${label} · ${esc(p.room)}</span></div>${ib('download','Download','下载这张图','',20)}</div>
+ ${warn}
  <div class="stage" id="stage"><div class="canvas"><img alt="${esc(p.name)}" data-image="${p.id}" ${extra?'data-detail="'+esc(extra.view)+'"':preview?'data-original':''}></div></div>
  ${!steps&&arr.length>1?ib('prev','ChevronLeft','上一张','pg prev',23)+ib('next','ChevronRight','下一张','pg next',23):''}
  ${note}
@@ -520,16 +526,17 @@ function select(g){
  rememberView();tab=0;active=g;detail=true;render();scrollTo(0,0);visit(replace)
 }
 let downloadingBook=false
-async function downloadBook(el){
- if(downloadingBook||!project?.book)return
+async function downloadBook(el,which='book'){
+ const book=project?.[which]
+ if(downloadingBook||!book)return
  downloadingBook=true
  const label=el.innerHTML
  el.disabled=true
- el.textContent='正在加载全屋 PDF…'
+ el.textContent='正在加载图册…'
  try{
   // PDF and gallery share lossless streams. Use only the authenticated
   // static originals, even when this household has replaced a picture.
-  const {id,name,base,slices,bytes,images=[]}=project.book
+  const {id,name,base,slices,bytes,images=[]}=book
   // Fetch at most three streams at a time, preserving their manifest order.
   const ac=new AbortController(), keys=[base,id,...images], sources=[]
   let next=0, completed=0
@@ -575,7 +582,8 @@ function doAction(action,el){
  const [k,id,viewName]=action.split(':')
  switch(k){
   case 'estimate':showEstimate();break
-  case 'book':downloadBook(el);break
+  case 'book':downloadBook(el,'book');break
+  case 'bookLite':downloadBook(el,'bookLite');break
   case 'tab':nav(+id);break
   case 'cat':select(+id);break
   case 'back':if(history.state?.detail)history.back();else{detail=false;render();scrollTo(0,oldScroll);updateView()}break
@@ -1177,7 +1185,7 @@ function backup(){
  ${act('print',icon('Printer',21)+'打印预算或另存为 PDF '+icon('ChevronRight',16),'backuprow')}
  ${act('reset',icon('RotateCcw',21)+'一键重置 '+icon('ChevronRight',16),'backuprow')}
  <p class="note">预算备份含省钱选项。图片可在「设计图」中逐张下载。</p>
- <p class="note">页面版本：S9R5</p>`)
+ <p class="note">页面版本：S9R5-R4</p>`)
 }
 async function copyLink(){
  try{await navigator.clipboard.writeText(location.href);close();notify('已复制共享链接，请只发给共同编辑的人')}
@@ -1202,7 +1210,7 @@ async function start(){
  try{
    store=await createStore(code)
    const raw=await store.initial()
-   tones=raw.palette;initial=raw.initial;groups=raw.groups;project={quote:raw.quote,title:raw.title,model:raw.model,summary:raw.summary,tags:raw.tags,guide:raw.guide,book:raw.book,labels:raw.previousLabels}
+   tones=raw.palette;initial=raw.initial;groups=raw.groups;project={quote:raw.quote,title:raw.title,model:raw.model,summary:raw.summary,tags:raw.tags,guide:raw.guide,book:raw.book,bookLite:raw.bookLite,labels:raw.previousLabels}
    originals=new Map(raw.originals.map(p=>[p.id,p]))
    pictureOrder=new Map(raw.order.map((id,i)=>[id,i+1]))
    filters=[...new Set([...rooms,...raw.originals.map(p=>p.collection).filter(Boolean),'柜体'])]
