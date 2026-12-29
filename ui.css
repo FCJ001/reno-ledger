@@ -412,3 +412,24 @@ img[data-image]:not([src]){opacity:0}img.imgfail{opacity:1!important;font-size:1
 .colorSet p span{display:inline-block;white-space:nowrap}
 @media(max-width:799px){.pictip p{flex-basis:100%;text-align:left}.pictip{row-gap:5px}.paletteNote{padding-top:5px}}
 @media(max-width:360px){.planlink{gap:4px}.planlink svg{width:12px}.plandocs{padding-inline:9px}.colorSet li{padding:5px 0}}
+
+.estLink{width:100%;text-align:left;background:#fffaf2;color:#674523;border:1px solid #e9dcc8;padding:12px 15px;border-radius:14px;justify-content:space-between;margin-top:12px}
+.estLink b{font-size:15px}.estLink small,.estMeta{font-size:12px;color:#785932}
+.estPrices{display:flex;gap:6px 13px;flex-wrap:wrap;margin-top:4px}.estPrices>span{white-space:nowrap;font-size:13px}
+.estimate{width:min(536px,calc(100vw - 22px))}
+.estimate .dialogbody{padding-bottom:calc(24px + env(safe-area-inset-bottom))}
+.estimate h3{margin:20px 0 6px}
+.estimate p{font-size:13px;line-height:1.7;margin-top:5px;color:var(--text)}
+.estTotals,.estMine{border-radius:14px;padding:10px 14px;background:#ecf4ef}
+.estMine{background:#f7f4ed;margin-top:15px}.estMine h3{margin:2px 0 5px}
+.estRow{display:grid;align-items:center;grid-template-columns:minmax(0,1fr) repeat(2, minmax(82px,25%));gap:4px;font-size:13px;line-height:1.45;padding:6px 0}
+.estRow b{text-align:right;white-space:nowrap}.estTotals .estRow:last-child{border-top:1px solid #c7dcd1;color:var(--forest);font-size:15px;font-weight:650}
+.estimate details{border-top:1px solid var(--line)}
+.estimate summary{cursor:pointer;display:flex;align-items:center;gap:6px;min-height:45px;list-style:none}
+.estimate summary::-webkit-details-marker{display:none}
+.estimate summary:before{content:'+';font-size:15px;color:var(--forest)}
+.estimate details[open] summary:before{content:'−'}
+.estimate summary .estRow{flex:1}
+.estNote{padding:3px 12px 11px;background:#f5f7f5;border-radius:10px;margin-bottom:8px}
+@media(max-width:375px){.estimate .dialogbody{padding-inline:10px}.estTotals,.estMine{padding:9px}.estRow{font-size:12px;grid-template-columns:minmax(0,1fr) 72px 72px}.estTotals .estRow:last-child{font-size:13px}.estPrices{gap:4px 10px}}
+@media print{#print .estimate{width:auto;break-before:page}#print .estimate h3{break-after:avoid}#print .estimate details{break-inside:avoid}}

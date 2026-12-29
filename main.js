@@ -68,16 +68,60 @@ function notify(msg,alert=false){
  if(sheet.open&&alert&&$('#err')){$('#err').textContent=msg;return}
  clearTimeout(flashTimer);let el=$('#toast');el.innerHTML=icon(alert?'CircleAlert':'CircleCheck',18)+esc(msg);el.classList.add('show');flashTimer=setTimeout(()=>el.classList.remove('show'),2850)
 }
-function close(){if(!restoring&&sheet.open&&sheet.matches('.tones,.board')){history.back();return}if(writing&&session!=='saved')return;sheet.oninput=null;if(sheet.open){sheet.close();endDialog()}formChanged=false;sheet.innerHTML='';releaseViewer();sheet.className='';document.body.classList.remove('locked');draft=null;session='';editingPhoto=null}
+function close(){if(!restoring&&sheet.open&&sheet.matches('.tones,.board,.estimate')){history.back();return}if(writing&&session!=='saved')return;sheet.oninput=null;if(sheet.open){sheet.close();endDialog()}formChanged=false;sheet.innerHTML='';releaseViewer();sheet.className='';document.body.classList.remove('locked');draft=null;session='';editingPhoto=null}
 // Keep route IDs stable when changing the display order.
 const tabinfo=[[2,'Images','设计图','设计图'],[1,'HandCoins','省钱','省钱清单'],[0,'ChartPie','预算','装修预算'],[3,'History','记录','修改记录']]
 function tabs(){return tabinfo.map(([id,k,a,b])=>act('tab:'+id,icon(k,21)+`<span class="desk">${b}</span><span class="mob">${a}</span>`,id===tab?'chosen':'' )).join('')}
 function logo(){return document.querySelector('link[rel=icon]').href}
 function brand(){return `<div class="brand"><img class="logo" src="${logo()}" width="38" height="38" alt=""><span class="wordmark"><b>小加<i>和</i>小付</b><small>装修手账</small></span></div>`}
+// The signed-in ledger stays authoritative. A design estimate is a
+// read-only comparison, never a migration of saved quantities or prices.
+function estimateLink(){
+ const q=project?.quote
+ if(!q)return ''
+ const amounts=q.tiers.map(t=>'<span>'+esc(t.name.slice(0,2))+' '+money(t.now.total)+'</span>').join('')
+ return act('estimate','<span><b>'+esc(q.title)+'</b>　<small>含备用金 · 待询价</small><span class="estPrices">'+amounts+'</span></span>'+icon('ChevronRight',18),'estLink')
+}
+function estimateBody(){
+ const q=project.quote
+ const saved=rec(data),estimate=rec(initial)
+ const rows=s=>new Map(s.cats.flatMap(g=>g.rows).map(row=>[row.id,row]))
+ const mine=rows(saved),sample=rows(estimate)
+ const sumFor=(map,ids)=>sum(ids.map(id=>map.get(id)?.amt||0))
+ const keys=q.list.map(r=>r.id)
+ const compare=sumFor(sample,keys)-sumFor(mine,keys)
+ const pair=(label,values)=>'<div class="estRow"><span>'+esc(label)+'</span>'+values.map(v=>'<b class="num">'+v+'</b>').join('')+'</div>'
+ const costs=(label,get)=>pair(label,q.tiers.map(t=>cash(get(t))))
+ const header=pair('',q.tiers.map(t=>esc(t.name)))
+ const differences=pair('直接费变化',q.tiers.map(t=>diff(t.net)))
+ const totals=costs('原合计',t=>t.baseline.total)+differences+costs('新直接费',t=>t.now.direct)+costs('备用金 8%',t=>t.now.reserve)+costs('新合计',t=>t.now.total)
+ const line=entry=>{
+  const r=sample.get(entry.id),old=mine.get(entry.id)
+  const spec=r.area!=null?fmt(r.w)+' × '+fmt(r.h)+' m × '+r.q+' 组，投影 '+fmt(r.area)+' ㎡':fmt(entry.optional?1:r.q)+esc(r.u)
+  const price=spec+' × '+entry.prices.map(v=>cash(v)).join(' / ')
+  const total=entry.prices.map(v=>cash(r.area!=null?round(r.area*v,2):round((entry.optional?1:r.q)*v)))
+  const prior=entry.optional?'':'<p>原方案　'+entry.old.map(cash).join(' / ')+'</p>'
+  const oldValue=old?esc(old.n)+' '+money(old.amt):'未单列'
+  return '<details><summary>'+pair(entry.code+' '+r.n,entry.optional?total:entry.delta.map(diff))+'</summary><div class="estNote"><p>'+price+'</p>'+prior+'<p>本项估算　'+total.join(' / ')+'</p><p>手账同项　'+oldValue+'</p><p>'+esc(r.t)+'</p></div></details>'
+ }
+ return '<section class="estTotals">'+header+totals+'</section><p class="estMeta">合计含备用金，不含条件项。估算待询价。</p>'+
+ '<div class="estMine"><h3>与我的手账核对</h3>'+pair('含备用金',['我的手账','实用估算'])+pair('全屋合计',[cash(saved.total),cash(estimate.total)])+pair('相关行小计',[cash(sumFor(mine,keys)),cash(sumFor(sample,keys))])+
+ '<p>实用估算与手账相关行相差 '+diff(round(compare,2))+'，按项目编号核对，不含备用金。个人改价、另加项目和选项可能影响总额。请勿直接叠加。</p></div>'+
+ '<h3>逐项变化</h3><p>与改造前同档比较，正数为增加，负数为扣减。'+esc(q.breakdown)+'展开查看单价和手账同项。</p>'+header+
+ q.list.filter(r=>!r.optional).map(line).join('')+differences+
+ '<h3>条件项 · 暂不计入</h3><p>'+esc(q.optional)+'</p>'+header+q.list.filter(r=>r.optional).map(line).join('')+
+ costs('两项增费',t=>t.optionalExtra)+costs('选后含备用金',t=>t.both.total)+
+ '<h3>估算依据</h3><p>'+esc(q.note)+'</p><p>'+esc(q.limits)+'</p><p>这里只供核价，未改动手账、实付或历史。</p>'
+}
+function showEstimate(){
+ if(project?.quote)wrap(esc(project.quote.title),estimateBody(),'','estimate')
+}
+
 function summary(s){
  let photo=media(7)
- return `<section class="hero"><div class="cover ${photo.ref?'':'uncropped'}"><img alt="" data-image="${photo.id}"><div class="wash"></div><div class="cap"><div class="quiet">硬装总预算</div><div class="grand num ${fmt(s.total).length>8?'wide':''}"><span>¥</span>${fmt(s.total)}</div><div class="meta">${project.tags.map(esc).join('<i></i>')}</div></div></div>
+ return `<section class="hero"><div class="cover ${photo.ref?'':'uncropped'}"><img alt="" data-image="${photo.id}"><div class="wash"></div><div class="cap"><div class="quiet">我的硬装预算</div><div class="grand num ${fmt(s.total).length>8?'wide':''}"><span>¥</span>${fmt(s.total)}</div><div class="meta">${project.tags.map(esc).join('<i></i>')}</div></div></div>
  <div class="split"><div><div class="muted">硬装直接费用</div>${money(s.direct)}</div>${act('reserve',`<div class="muted">备用金 ${fmt(data.reserve)}% ${icon('Pencil',13)}</div>${money(s.reserve)}`,'reserve','调整备用金比例')}</div></section>
+ ${tab===0?estimateLink():''}
  ${act('tab:1',icon('HandCoins',21)+`<span>已选 ${s.active} 项，省下 <strong class="num">${cash(s.saved)}</strong></span><span class="push">省钱清单 ${icon('ChevronRight',15)}</span>`,'savingline')}`
 }
 function mark(g){return `<span class="mark" style="--h:${g.color}">${icon(g.icon,19)}</span>`}
@@ -240,7 +284,8 @@ function openPic(n,showBase=false,detailView=''){
  const caption=p.ref?(base?'当前为共享替换图':''):p.note
  const label=p.ref?(base?'已替换':'新增图片'):p.appOnly?'手账专属':p.folio?'全屋图册 '+esc(p.folio)+' 页':'图 '+lab(n)
  const compare=replaced?act(preview?'view:'+n:'original:'+n,preview?'返回替换图':'查看方案原图','pairlink'):''
- const note=caption||compare||jump||detailLink?`<div class="pictip"><p>${esc(caption||'当前为方案原图')}</p>${detailLink}${jump}${compare}</div>`:''
+ const estimate=!p.ref&&typeof project!=='undefined'&&project?.quote?.id===n?act('estimate','核预算','pairlink'):''
+ const note=caption||compare||jump||detailLink?`<div class="pictip"><p>${esc(caption||'当前为方案原图')}</p>${detailLink}${jump}${compare}${estimate}</div>`:''
  const revertButton=p.ref?act('revert',base?icon('Undo2',17)+'恢复原图':icon('Trash2',17)+'移除','rvbtn'):''
  dialog(`<div class="viewerhead">${ib('close','X','关闭预览','',22)}<div><b>${esc(p.name)}</b><small class="photoStatus" role="status" hidden></small><span>${label}　·　${esc(p.room)}${extra?' · 附图':preview?' · 方案原图':''}</span></div>${ib('download','Download','下载这张图','',20)}</div>
  <div class="stage" id="stage"><div class="canvas"><img alt="${esc(p.name)}" data-image="${p.id}" ${extra?'data-detail="'+esc(extra.view)+'"':preview?'data-original':''}></div></div>
@@ -308,8 +353,8 @@ function visit(replace=false){
 function dialogHistory(mode){
  if(restoring||!opened)return
  // The palette and its full sheets are independent browser Back steps.
- if(mode.startsWith('tones')||mode==='viewer board'){
-  const overlay=mode.startsWith('tones')?mode:'board:'+boardIndex
+ if(mode==='estimate'||mode.startsWith('tones')||mode==='viewer board'){
+  const overlay=mode==='estimate'||mode.startsWith('tones')?mode:'board:'+boardIndex
   if(mode==='viewer board'&&sheet.classList.contains('board'))updateView(overlay)
   else{
    if(!sheet.open)updateView()
@@ -354,6 +399,7 @@ function restoreView(route){
   else if(['rate','reserve','add','backup','reset','search'].includes(overlay))doAction(overlay)
   else if(/^item:[ib]\d+$/.test(overlay)&&[...data.cabs,...data.items].some(i=>i.id===overlay.slice(5)))doAction(overlay)
   else if(/^deal:\d+$/.test(overlay)&&data.deals.some(i=>i.id===+overlay.slice(5)))doAction(overlay)
+  else if(overlay==='estimate'&&typeof showEstimate==='function')showEstimate()
   else if(overlay==='undo'&&changes.length)askUndo()
   else if(overlay==='compareVersions'&&remoteConflict)compareVersions()
   else if(overlay)updateView()
@@ -405,6 +451,7 @@ function doAction(action,el){
  actionRoute=action
  const [k,id,viewName]=action.split(':')
  switch(k){
+  case 'estimate':showEstimate();break
   case 'book':downloadBook(el);break
   case 'tab':nav(+id);break
   case 'cat':select(+id);break
@@ -564,6 +611,8 @@ function printLedger(){
  let s=rec(data),paper=document.createElement('article');paper.id='print'
  paper.innerHTML=`<div class="printbrand">${brand()}</div><h1>${esc(project.title)} ${esc(project.model)} · 硬装预算</h1><p>${esc(project.summary)}</p><h2>含备用金总计 ${cash(s.total)}</h2><p>直接费用 ${cash(s.direct)}　·　备用金 ${fmt(data.reserve)}%　${cash(s.reserve)}　·　已省 ${cash(s.saved)}</p><div class="prlist">${s.cats.map(g=>`<div>${g.name}<b>${cash(g.value)}</b></div>`).join('')}</div><p>已含施工和材料。已封窗，家具、软装和后购电器未计。金额以复尺及书面报价为准。</p>
  ${s.cats.map(g=>`<section><h2>${g.name}　${cash(g.value)}</h2>${g.rows.map(o=>`<div class="pritem"><span>${esc(o.n)}</span><span>${g.id===0?fmt(o.w)+' × '+fmt(o.h)+' 米 × '+o.q+' 组 · '+fmt(o.area)+' ㎡ × '+fmt(s.unit):fmt(o.q)+' '+esc(o.u)+' × '+fmt(o.p)+' 元'+(o.amt<o.base?' · 省 '+fmt(round(o.base-o.amt,2)):'')}</span><b>${cash(o.amt)}</b></div>`).join('')}</section>`).join('')}`
+ if(project.quote)paper.insertAdjacentHTML('beforeend','<div class="estimate"><h2>'+esc(project.quote.title)+'</h2>'+estimateBody()+'</div>')
+ paper.querySelectorAll('.estimate details').forEach(d=>d.open=true)
  document.getElementById('print')?.remove();document.body.append(paper);window.print()
 }
 
@@ -1000,7 +1049,7 @@ function backup(){
  ${act('print',icon('Printer',21)+'打印预算或另存为 PDF '+icon('ChevronRight',16),'backuprow')}
  ${act('reset',icon('RotateCcw',21)+'一键重置 '+icon('ChevronRight',16),'backuprow')}
  <p class="note">预算备份含省钱选项。图片可在「设计图」中逐张下载。</p>
- <p class="note">页面版本：C7M4-G2</p>`)
+ <p class="note">页面版本：H8L3</p>`)
 }
 async function copyLink(){
  try{await navigator.clipboard.writeText(location.href);close();notify('已复制共享链接，请只发给共同编辑的人')}
@@ -1025,7 +1074,7 @@ async function start(){
  try{
    store=await createStore(code)
    const raw=await store.initial()
-   tones=raw.palette;initial=raw.initial;groups=raw.groups;project={title:raw.title,model:raw.model,summary:raw.summary,tags:raw.tags,guide:raw.guide,book:raw.book,labels:raw.previousLabels}
+   tones=raw.palette;initial=raw.initial;groups=raw.groups;project={quote:raw.quote,title:raw.title,model:raw.model,summary:raw.summary,tags:raw.tags,guide:raw.guide,book:raw.book,labels:raw.previousLabels}
    originals=new Map(raw.originals.map(p=>[p.id,p]))
    pictureOrder=new Map(raw.order.map((id,i)=>[id,i+1]))
    filters=[...new Set([...rooms,...raw.originals.map(p=>p.collection).filter(Boolean),'柜体'])]
