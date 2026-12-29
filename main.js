@@ -94,23 +94,22 @@ function estimateBody(){
  const costs=(label,get)=>pair(label,q.tiers.map(t=>cash(get(t))))
  const header=pair('',q.tiers.map(t=>esc(t.name)))
  const differences=pair('直接费变化',q.tiers.map(t=>diff(t.net)))
- const totals=costs('原合计',t=>t.baseline.total)+differences+costs('新直接费',t=>t.now.direct)+costs('备用金 8%',t=>t.now.reserve)+costs('新合计',t=>t.now.total)
+ const totals=costs('上版合计',t=>t.previous.total)+pair('本次增加',q.tiers.map(t=>diff(t.increase.total)))+costs('新直接费',t=>t.now.direct)+costs('备用金 8%',t=>t.now.reserve)+costs('新合计',t=>t.now.total)
  const line=entry=>{
   const r=sample.get(entry.id),old=mine.get(entry.id)
-  const spec=r.area!=null?fmt(r.w)+' × '+fmt(r.h)+' m × '+r.q+' 组，投影 '+fmt(r.area)+' ㎡':fmt(entry.optional?1:r.q)+esc(r.u)
+  const spec=r.area!=null?fmt(r.w)+' × '+fmt(r.h)+' m × '+r.q+' 组，投影 '+fmt(r.area)+' ㎡':fmt(r.q)+esc(r.u)
   const price=spec+' × '+entry.prices.map(v=>cash(v)).join(' / ')
-  const total=entry.prices.map(v=>cash(r.area!=null?round(r.area*v,2):round((entry.optional?1:r.q)*v)))
-  const prior=entry.optional?'':'<p>原方案　'+entry.old.map(cash).join(' / ')+'</p>'
+  const total=entry.prices.map(v=>cash(r.area!=null?round(r.area*v,2):round((r.q)*v)))
+  const prior='<p>原方案　'+entry.old.map(cash).join(' / ')+'</p>'
   const oldValue=old?esc(old.n)+' '+money(old.amt):'未单列'
-  return '<details><summary>'+pair(entry.code+' '+r.n,entry.optional?total:entry.delta.map(diff))+'</summary><div class="estNote"><p>'+price+'</p>'+prior+'<p>本项估算　'+total.join(' / ')+'</p><p>手账同项　'+oldValue+'</p><p>'+esc(r.t)+'</p></div></details>'
+  return '<details><summary>'+pair(entry.code+' '+r.n,entry.delta.map(diff))+'</summary><div class="estNote"><p>'+price+'</p>'+prior+'<p>本项估算　'+total.join(' / ')+'</p><p>手账同项　'+oldValue+'</p><p>'+esc(r.t)+'</p></div></details>'
  }
- return '<section class="estTotals">'+header+totals+'</section><p class="estMeta">合计含备用金，不含条件项。估算待询价。</p>'+
+ return '<p class="estScope">'+esc(q.scope)+'</p><section class="estTotals">'+header+totals+'</section><p class="estMeta">上版按未计这两项比较，增额含备用金。估算待询价。</p>'+
  '<div class="estMine"><h3>与我的手账核对</h3>'+pair('含备用金',['我的手账','实用估算'])+pair('全屋合计',[cash(saved.total),cash(estimate.total)])+pair('相关行小计',[cash(sumFor(mine,keys)),cash(sumFor(sample,keys))])+
+ pair('本次两项',[cash(sumFor(mine,q.keys)),cash(sumFor(sample,q.keys))])+
  '<p>实用估算与手账相关行相差 '+diff(round(compare,2))+'，按项目编号核对，不含备用金。个人改价、另加项目和选项可能影响总额。请勿直接叠加。</p></div>'+
- '<h3>逐项变化</h3><p>与改造前同档比较，正数为增加，负数为扣减。'+esc(q.breakdown)+'展开查看单价和手账同项。</p>'+header+
- q.list.filter(r=>!r.optional).map(line).join('')+differences+
- '<h3>条件项 · 暂不计入</h3><p>'+esc(q.optional)+'</p>'+header+q.list.filter(r=>r.optional).map(line).join('')+
- costs('两项增费',t=>t.optionalExtra)+costs('选后含备用金',t=>t.both.total)+
+ '<h3>逐项变化</h3><p>以下与改造前的同档估算比较，已含本次两项。正数为增加，负数为扣减。'+esc(q.breakdown)+'展开查看单价和手账同项。</p>'+header+
+ q.list.map(line).join('')+differences+
  '<h3>估算依据</h3><p>'+esc(q.note)+'</p><p>'+esc(q.limits)+'</p><p>这里只供核价，未改动手账、实付或历史。</p>'
 }
 function showEstimate(){
@@ -285,11 +284,15 @@ function openPic(n,showBase=false,detailView=''){
  const label=p.ref?(base?'已替换':'新增图片'):p.appOnly?'手账专属':p.folio?'全屋图册 '+esc(p.folio)+' 页':'图 '+lab(n)
  const compare=replaced?act(preview?'view:'+n:'original:'+n,preview?'返回替换图':'查看方案原图','pairlink'):''
  const estimate=!p.ref&&typeof project!=='undefined'&&project?.quote?.id===n?act('estimate','核预算','pairlink'):''
- const note=caption||compare||jump||detailLink?`<div class="pictip"><p>${esc(caption||'当前为方案原图')}</p>${detailLink}${jump}${compare}${estimate}</div>`:''
+ // Keep page navigation off diagrams with labels along their edges.
+ const steps=extra?.inlineSteps&&arr.length>1
+ const prevStep=steps?ib('prev','ChevronLeft','上一张','diagramStep',19):''
+ const nextStep=steps?ib('next','ChevronRight','下一张','diagramStep',19):''
+ const note=caption||compare||jump||detailLink?`<div class="pictip"><p>${esc(caption||'当前为方案原图')}</p>${prevStep}${detailLink}${jump}${compare}${estimate}${nextStep}</div>`:''
  const revertButton=p.ref?act('revert',base?icon('Undo2',17)+'恢复原图':icon('Trash2',17)+'移除','rvbtn'):''
  dialog(`<div class="viewerhead">${ib('close','X','关闭预览','',22)}<div><b>${esc(p.name)}</b><small class="photoStatus" role="status" hidden></small><span>${label}　·　${esc(p.room)}${extra?' · 附图':preview?' · 方案原图':''}</span></div>${ib('download','Download','下载这张图','',20)}</div>
  <div class="stage" id="stage"><div class="canvas"><img alt="${esc(p.name)}" data-image="${p.id}" ${extra?'data-detail="'+esc(extra.view)+'"':preview?'data-original':''}></div></div>
- ${arr.length>1?ib('prev','ChevronLeft','上一张','pg prev',23)+ib('next','ChevronRight','下一张','pg next',23):''}
+ ${!steps&&arr.length>1?ib('prev','ChevronLeft','上一张','pg prev',23)+ib('next','ChevronRight','下一张','pg next',23):''}
  ${note}
  ${colorLine(p)}
  <div class="film">${arr.slice(Math.max(0,Math.min(ix-3,arr.length-7)),Math.max(0,Math.min(ix-3,arr.length-7))+7).map(t=>act('view:'+t.id,'<img alt="" data-image="'+t.id+'">','frame '+(t.ref?'':'uncropped ')+(t.id===n?'current':''),'查看'+t.name)).join('')}</div>
@@ -436,9 +439,18 @@ async function downloadBook(el){
  el.disabled=true
  el.textContent='正在加载全屋 PDF…'
  try{
-  const {id,name}=project.book
-  const bytes=await store.staticData(id)
-  const url=URL.createObjectURL(new Blob([bytes],{type:'application/pdf'}))
+  // The two authenticated assets are fetched only on request. The newer
+  // edition reuses byte-identical streams from the previous publication.
+  const {id,name,base,slices,bytes}=project.book
+  const update=new Uint8Array(await store.staticData(id))
+  let parts=[update]
+  if(base){
+   const original=new Uint8Array(await store.staticData(base))
+   parts=slices.map(([source,start,end])=>(source?update:original).subarray(start,end))
+  }
+  const pdf=new Blob(parts,{type:'application/pdf'})
+  if(bytes&&pdf.size!==bytes)throw Error('incomplete download')
+  const url=URL.createObjectURL(pdf)
   try{saveURL(url,name)}finally{setTimeout(()=>URL.revokeObjectURL(url),60000)}
  }catch{notify('图册加载失败，请检查网络后重试。',true)}
  finally{downloadingBook=false;el.disabled=false;el.innerHTML=label}
@@ -1049,7 +1061,7 @@ function backup(){
  ${act('print',icon('Printer',21)+'打印预算或另存为 PDF '+icon('ChevronRight',16),'backuprow')}
  ${act('reset',icon('RotateCcw',21)+'一键重置 '+icon('ChevronRight',16),'backuprow')}
  <p class="note">预算备份含省钱选项。图片可在「设计图」中逐张下载。</p>
- <p class="note">页面版本：H8L3</p>`)
+ <p class="note">页面版本：H8L3B</p>`)
 }
 async function copyLink(){
  try{await navigator.clipboard.writeText(location.href);close();notify('已复制共享链接，请只发给共同编辑的人')}

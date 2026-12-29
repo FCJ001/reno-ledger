@@ -433,3 +433,6 @@ img[data-image]:not([src]){opacity:0}img.imgfail{opacity:1!important;font-size:1
 .estNote{padding:3px 12px 11px;background:#f5f7f5;border-radius:10px;margin-bottom:8px}
 @media(max-width:375px){.estimate .dialogbody{padding-inline:10px}.estTotals,.estMine{padding:9px}.estRow{font-size:12px;grid-template-columns:minmax(0,1fr) 72px 72px}.estTotals .estRow:last-child{font-size:13px}.estPrices{gap:4px 10px}}
 @media print{#print .estimate{width:auto;break-before:page}#print .estimate h3{break-after:avoid}#print .estimate details{break-inside:avoid}}
+
+.pictip .diagramStep{flex:none;width:36px;height:38px;border-radius:10px;background:#ffffff18;color:#fff}
+.estimate .estScope{margin:0 0 12px;color:var(--forest);font-weight:560;text-wrap:pretty}
