@@ -232,9 +232,8 @@ function roster(plan=plans,items=roomPictures()){
 }
 const lab=n=>originals.has(n)?originals.get(n).folio||String(n).padStart(2,'0'):'新增'
 function photoBtn(p){
- const label=p.featured?p.folio:p.view||(p.ref&&originals.has(p.id)?'已替换':lab(p.id))
- const trial=p.notice?'<em class="trialTag">'+esc(p.notice.includes('三维试排示意')?'三维试排示意 · 非写实':'试排待复尺')+'</em>':''
- const thumb='<div class="thumb '+(isPlan(p)?'drawing':p.ref?'':'uncropped')+'"><img '+imageAttrs(p)+' alt="" loading="lazy"><small>'+esc(label)+'</small>'+icon('Expand',15)+trial+'</div>'
+ const label=p.ref?(originals.has(p.id)?'已替换':'新增'):p.folio||lab(p.id)
+ const thumb='<div class="thumb '+(isPlan(p)?'drawing':p.ref?'':'uncropped')+'"><img '+imageAttrs(p)+' alt="" loading="lazy"><small>'+esc(label)+'</small>'+icon('Expand',15)+'</div>'
  const name='<div class="photoname"><span>'+esc(p.name)+'</span>'+icon('ChevronRight',15)+'</div>'
  return act(routeFor(p),thumb+name,p.featured?'photo featured':'photo','预览'+p.name)
 }
@@ -259,9 +258,9 @@ function colorLine(p){
  if(!key)return ''
  const parts=tones.usage[key].map(cell=>{
   const c=tones.colors.find(t=>t[0]===cell.slice(0,2))
-  return '<span>'+chip(c)+esc(cell.slice(2))+' '+esc(c[0])+' '+esc(c[1])+'</span>'
+  return '<span>'+chip(c)+esc(c[0])+' '+esc(c[1])+'</span>'
  })
- if(!parts.length)return ''
+ if(!parts.length)parts.push('<span>公共区保留原饰面</span>')
  return act('palette:'+(p.view||p.id),'<span class="chipset">'+parts.join('')+'</span><b>色卡'+icon('ChevronRight',14)+'</b>','paletteNote')
 }
 function showPalette(key){
@@ -274,7 +273,7 @@ function showPalette(key){
  const list=rows=>rows.map(([n,info])=>'<div class="zone"><b>'+esc(n)+'</b><p>'+esc(info)+'</p></div>').join('')
  const refs=t.boards.map((b,i)=>act('board:'+i,'<b>'+esc(b.view)+'</b>'+esc(b.name)+icon('ChevronRight',14),'boardLink')).join('')
  const title='<div class="dialogtop"><h2>全屋配色</h2>'+ib('close','X','返回')+'</div>'
- const local=t.applications[t.map[key]]||[]
+ const local=t.usage[key]||[]
  const context=local.length?'<section class="toneLocal"><b>本图用色</b>'+local.map(cell=>{
   const c=t.colors.find(v=>v[0]===cell.slice(0,2))
   return '<div>'+chip(c)+'<strong>'+esc(c[0])+' '+esc(c[1])+'</strong><span>'+esc(cell.slice(2))+'</span></div>'
@@ -295,12 +294,41 @@ function showBoard(i){
  const tools=ib('close','ChevronLeft','返回全屋配色','',21)+'<div><b>'+esc(p.name)+'</b><small class="photoStatus" role="status" hidden></small><span>全屋图册 '+esc(p.folio)+' 页</span></div>'+ib('download','Download','下载此页高清图','',20)
  const canvas='<div class="stage" id="stage"><div class="canvas"><img data-image="0" data-board="'+i+'" alt="'+esc(p.name)+'"></div></div>'
  const other=tones.boards[1-i]
- dialog('<div class="viewerhead">'+tools+'</div>'+canvas+'<div class="photoactions">'+act('zoom',icon('ZoomIn',19)+'放大','zbtn')+act('board:'+(1-i),'查看 '+esc(other.view)+icon('ChevronRight',15),'sheetSwitch')+'</div>','viewer board')
+ dialog('<div class="viewerhead">'+tools+'</div>'+canvas+'<div class="pictip"><p>'+esc(p.note)+'</p></div><div class="photoactions">'+act('zoom',icon('ZoomIn',19)+'放大','zbtn')+act('board:'+(1-i),'查看 '+esc(other.view)+icon('ChevronRight',15),'sheetSwitch')+'</div>','viewer board')
  $('#stage').ondblclick=toggleZoom
 }
 
+// Search stays on this device. Keep the query out of URLs and saved history.
+let pictureQuery=''
+function matchesPicture(p){
+ const q=pictureQuery.trim().toLowerCase()
+ if(!q)return true
+ const id=q.match(/^id0*(\d+)$/)
+ if(id)return p.id===Number(id[1])
+ const page=q.match(/^(?:第|p)?0*(\d+)页?$/)
+ if(page)return p.folio?.split('、').includes(String(Number(page[1])))
+ const colors=(tones?.usage[keyFor(p)]||[]).map(cell=>cell+' '+tones.colors.find(c=>c[0]===cell.slice(0,2))?.[1])
+ const text=[p.key,p.view,p.name,p.note,p.room,p.collection,p.subpages,p.board?'配色页 色卡':kindName(isPlan(p)),...colors].join(' ').toLowerCase()
+ return q.split(/\s+/).every(word=>text.includes(word))
+}
+function pictureResults(pics){
+ const boards=pictureQuery.trim()?tones.boards.map((p,i)=>matchesPicture(p)?act('board:'+i,esc(p.view+' · '+p.name),'boardLink'):'').join(''):''
+ const empty=pictureQuery.trim()?'<div class="noPictures">当前分类没有匹配的图片。'+act('clearPictures','清空搜索','')+'</div>':
+  '<div class="noPictures">这里还没有'+kindName(plans)+act('filter:全部','查看全部'+kindName(plans),'')+'</div>'
+ return boards+pics.map(photoBtn).join('')||empty
+}
+function searchPictures(value){
+ pictureQuery=value
+ const options=roomPictures().filter(matchesPicture)
+ for(const plan of [false,true])$('.gallery [data-do="kind:'+Number(plan)+'"] small').textContent=roster(plan,options).length
+ $('.galgrid').innerHTML=pictureResults(roster(plans,options))
+ mount(root)
+}
+root.addEventListener('input',e=>{
+ if(e.target.id==='pictureSearch')searchPictures(e.target.value)
+})
 function gallery(){
- const options=roomPictures(),pics=roster(plans,options)
+ const options=roomPictures().filter(matchesPicture),pics=roster(plans,options)
  const visible=[...rooms.slice(0,4),...filters.slice(rooms.length),...rooms.slice(4)]
  const tabs=visible.map(r=>act('filter:'+r,esc(r),'filter '+(r===room?'picked':''))).join('')
  const kinds=[false,true].map(plan=>{
@@ -311,14 +339,14 @@ function gallery(){
  const lite=typeof project!=='undefined'&&project?.bookLite
  const bookBtn=(key,b,label)=>b?act(key,icon('Download',18)+'<span>'+label+'<small>'+b.pages+' 页 · '+b.size+' MB</small></span>','booklink'+(key==='bookLite'?' lite':''),'下载'+label):''
  const download=book?'<div class="booklinks">'+bookBtn('book',book,'全屋 PDF')+bookBtn('bookLite',lite,'手机轻量版 PDF')+'</div>':''
- const empty='<div class="noPictures">这里还没有'+kindName(plans)+act('filter:全部','查看全部'+kindName(plans),'')+'</div>'
  return `<section class="gallery"><div class="sectop"><h1>设计图</h1>${act('upload',icon('Plus',18)+'上传图片','primary upload')}</div>
  <div class="galleryTools">${paletteLink()}${download}</div>
  ${tones?.basis?'<details class="basis"><summary>'+esc(tones.basis[0])+'</summary>'+tones.basis.slice(1).map(([k,v])=>'<p><b>'+esc(k)+'</b>'+esc(v)+'</p>').join('')+'</details>':''}
  <div class="kinds" role="group" aria-label="图纸类型">${kinds}</div>
  <div class="filters" role="group" aria-label="所属空间">${tabs}</div>
  ${tones?.roomNotes?.[room]?'<p class="roomnote">'+icon('Info',16)+'<span>'+esc(tones.roomNotes[room])+'</span></p>':''}
- <div class="galgrid">${pics.length?pics.map(photoBtn).join(''):empty}</div>
+ <label class="searchbox pictureSearch">${icon('Search',16)}<input id="pictureSearch" type="search" aria-label="搜索设计图" placeholder="搜图名、图注、图号或页码" autocomplete="off" maxlength="80" value="${esc(pictureQuery)}"></label>
+ <div class="galgrid">${pictureResults(pics)}</div>
  <p class="foothelp">${icon('ShieldCheck',16)}<span>点开图片可放大、下载或替换。修改后，其他设备也能看到。</span></p></section>`
 }
 // Explicit links can cross categories. The list underneath the viewer never
@@ -334,9 +362,9 @@ function relatedLinks(base,p){
   links.set(keyFor(target),{title,route,cross,label})
  }
  if(p.view)add(base,base.label||'主图')
- for(const d of base.details||[])if(!d.featured)add(d,d.label)
- const paired=originals.get(p.pair||base.pair)
- add(paired,p.pairLabel||'关联图')
+ for(const d of base.details||[])add(d,d.label)
+ const paired=originals.get(base.pair)
+ add(paired,base.pairLabel||('看第 '+paired?.folio+' 页'))
  if(base.pairView)add(paired?.details?.find(d=>d.view===base.pairView),'开门取放')
  const items=[...links.values()]
  return items.map(({title,route,cross,label})=>{
@@ -348,6 +376,13 @@ function filmStrip(arr,ix){
  const start=Math.max(0,Math.min(ix-3,arr.length-7))
  return arr.slice(start,start+7).map((t,i)=>act(routeFor(t),'<img alt="" '+imageAttrs(t)+'>','frame '+(t.ref?'':'uncropped ')+(i+start===ix?'current':''),'查看'+t.name)).join('')
 }
+function viewerList(){
+ const list=roster(viewerPlans)
+ if(!pictureQuery.trim())return list
+ const matches=list.filter(matchesPicture)
+ // A related view may be outside the search results.
+ return matches.some(p=>keyFor(p)===(viewerDetail||viewer))?matches:list
+}
 function openPic(n,showBase=false,detailView=''){
  const base=originals.get(n),replaced=base&&photoCache.has(n)
  const extra=base?.details?.find(d=>d.view===detailView)
@@ -355,7 +390,7 @@ function openPic(n,showBase=false,detailView=''){
  if(!p||!inRoom(p))return
  previousView='view:'+n+':'+(showBase?'1':'0')+':'+detailView
  viewer=n;viewerDetail=extra?.view||'';viewerPlans=isPlan(p);zoom=1
- const arr=roster(viewerPlans),ix=arr.findIndex(x=>keyFor(x)===keyFor(p))
+ const arr=viewerList(),ix=arr.findIndex(x=>keyFor(x)===keyFor(p))
  const detailLink=relatedLinks(base,p)
  const pageLink=!p.ref&&p.pageAsset?act('downloadPage','下载图文页','pairlink'):''
 
@@ -367,11 +402,10 @@ function openPic(n,showBase=false,detailView=''){
  const steps=viewerPlans&&arr.length>1
  const prevStep=steps?ib('prev','ChevronLeft','上一张','diagramStep',19):''
  const nextStep=steps?ib('next','ChevronRight','下一张','diagramStep',19):''
- const note=caption||compare||pageLink||detailLink||steps?`<div class="pictip"><p>${esc(caption||'当前为方案原图')}</p>${prevStep}${detailLink}${pageLink}${compare}${estimate}${nextStep}</div>`:''
+ const measurement=!p.ref&&[41,42,60].includes(n)?'<small class="trialNote">同户型试排，房间与高背椅均未实测</small>':''
+ const note=caption||compare||pageLink||detailLink||steps?`<div class="pictip"><p>${measurement}<span>${esc(caption||'当前为方案原图')}</span></p>${prevStep}${detailLink}${pageLink}${compare}${estimate}${nextStep}</div>`:''
  const revertButton=p.ref?act('revert',base?icon('Undo2',17)+'恢复原图':icon('Trash2',17)+'移除','rvbtn'):''
- const warn=p.notice?'<div class="warnbar" role="note">'+icon('CircleAlert',17)+'<span>'+esc(p.notice)+'</span></div>':''
- dialog(`<div class="viewerhead">${ib('close','X','关闭预览','',22)}<div><b>${esc(p.name)}</b><small class="photoStatus" role="status" hidden></small><span>${kindName(viewerPlans)} · ${label} · ${esc(p.room)}</span></div>${ib('download','Download','下载这张图','',20)}</div>
- ${warn}
+ dialog(`<div class="viewerhead">${ib('close','X','关闭预览','',22)}<div><b>${esc(p.name)}</b><small class="photoStatus" role="status" hidden></small><span>${kindName(viewerPlans)} · ${label} · ${esc(p.collection||base?.collection||p.room)}${p.subpages?'<br>分册 '+esc(p.subpages)+'（'+esc(p.subedition)+(p.subedition===p.edition?'':' 原册')+'）':''}</span></div>${ib('download','Download','下载这张图','',20)}</div>
  <div class="stage" id="stage"><div class="canvas"><img alt="${esc(p.name)}" data-image="${p.id}" ${extra?'data-detail="'+esc(extra.view)+'"':preview?'data-original':''}></div></div>
  ${!steps&&arr.length>1?ib('prev','ChevronLeft','上一张','pg prev',23)+ib('next','ChevronRight','下一张','pg next',23):''}
  ${note}
@@ -385,7 +419,7 @@ function openPic(n,showBase=false,detailView=''){
  stage.ondblclick=toggleZoom
 }
 function move(step){if(sheet.classList.contains('board')){showBoard(1-boardIndex);return}
- const arr=roster(viewerPlans)
+ const arr=viewerList()
  if(arr.length<2)return
  const ix=arr.findIndex(p=>keyFor(p)===(viewerDetail||viewer))
  if(ix>=0){
@@ -589,6 +623,7 @@ function doAction(action,el){
   case 'back':if(history.state?.detail)history.back();else{detail=false;render();scrollTo(0,oldScroll);updateView()}break
   case 'palette':showPalette(id);break
   case 'board':showBoard(+id);break
+  case 'clearPictures':$('#pictureSearch').value='';searchPictures('');break
   case 'kind':galleryFilter(id==='1',room);break
   case 'filter':galleryFilter(plans,id);break
   case 'downloadPage':downloadPhoto(true);break
@@ -700,7 +735,7 @@ function adjust(kind,id=''){
 }
 function finder(){
  wrap('查找项目',`<div class="searchbox">${icon('Search',19)}<input type="search" aria-label="搜索预算项目" placeholder="如铺贴、插座、洗烘" maxlength="40"></div><div id="results"></div>`,'','finder')
- const input=$('.searchbox input'),s=rec(data)
+ const input=$('.finder .searchbox input'),s=rec(data)
  const run=()=>{
   const query=input.value.trim().toLowerCase()
   let matched=s.cats.flatMap(g=>g.rows.filter(r=>(r.n+' '+r.t+' '+g.name).toLowerCase().includes(query)).map(r=>act('item:'+r.id,`<div>${esc(r.n)}<small>${g.name}</small></div>${money(r.amt)}${icon('ChevronRight',15)}`,'match')))
@@ -1185,7 +1220,7 @@ function backup(){
  ${act('print',icon('Printer',21)+'打印预算或另存为 PDF '+icon('ChevronRight',16),'backuprow')}
  ${act('reset',icon('RotateCcw',21)+'一键重置 '+icon('ChevronRight',16),'backuprow')}
  <p class="note">预算备份含省钱选项。图片可在「设计图」中逐张下载。</p>
- <p class="note">页面版本：S9R5-R4</p>`)
+ <p class="note">页面版本：S9R5-R6</p>`)
 }
 async function copyLink(){
  try{await navigator.clipboard.writeText(location.href);close();notify('已复制共享链接，请只发给共同编辑的人')}
