@@ -406,7 +406,8 @@ function openPic(n,showBase=false,detailView=''){
  const steps=viewerPlans&&arr.length>1
  const prevStep=steps?ib('prev','ChevronLeft','上一张','diagramStep',19):''
  const nextStep=steps?ib('next','ChevronRight','下一张','diagramStep',19):''
- const measurement=!p.ref&&[41,42,60].includes(n)?'<small class="trialNote">同户型试排，房间与高背椅均未实测</small>':''
+ const measurement=!p.ref&&[41,42,60].includes(n)?'<small class="trialNote">同户型试排，房间与高背椅均未实测</small>':
+  !p.ref&&[46,47,62].includes(n)?'<small class="trialNote">同户型试排，尺寸待现场复核</small>':''
  const note=caption||compare||pageLink||detailLink||steps?`<div class="pictip"><p>${measurement}<span>${esc(caption||'当前为方案原图')}</span></p>${prevStep}${detailLink}${pageLink}${compare}${estimate}${nextStep}</div>`:''
  const revertButton=p.ref?act('revert',base?icon('Undo2',17)+'恢复原图':icon('Trash2',17)+'移除','rvbtn'):''
  dialog(`<div class="viewerhead">${ib('close','X','关闭预览','',22)}<div><b>${esc(p.name)}</b><small class="photoStatus" role="status" hidden></small><span>${kindName(viewerPlans)} · ${label} · ${esc(p.collection||base?.collection||p.room)}${p.subpages?'<br>分册 '+esc(p.subpages)+'（'+esc(p.subedition)+(p.subedition===p.edition?'':' 原册')+'）':''}</span></div>${ib('download','Download','下载这张图','',20)}</div>
@@ -1226,7 +1227,7 @@ function backup(){
  ${act('print',icon('Printer',21)+'打印预算或另存为 PDF '+icon('ChevronRight',16),'backuprow')}
  ${act('reset',icon('RotateCcw',21)+'一键重置 '+icon('ChevronRight',16),'backuprow')}
  <p class="note">预算备份含省钱选项。图片可在「设计图」中逐张下载。</p>
- <p class="note">页面版本：S9R5-R6</p>`)
+ <p class="note">页面版本：S9R5-R7</p>`)
 }
 async function copyLink(){
  try{await navigator.clipboard.writeText(location.href);close();notify('已复制共享链接，请只发给共同编辑的人')}
