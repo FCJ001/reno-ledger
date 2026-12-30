@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#f4f6f3">
 <meta name="robots" content="noindex,nofollow,noarchive">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-4sBq5f+0UaDNAo5Ohum6IjDlRmpnxEotpUaREVG7RWM='; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://reno-ledger-sync-k8m45q.twinklinggeode512.chatgpt.site; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-8gXKMDZ3LIuVqff5AJrhuBAjtubrj7clvvtS/utCm2w='; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://reno-ledger-sync-k8m45q.twinklinggeode512.chatgpt.site; base-uri 'none'; form-action 'none'; object-src 'none'">
 <title>小加和小付的装修手账</title>
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI2NCIgaGVpZ2h0PSI2NCIgdmlld0JveD0iMCAwIDQwIDQwIiBmaWxsPSJub25lIj4KIDxyZWN0IHdpZHRoPSI0MCIgaGVpZ2h0PSI0MCIgcng9IjEyIiBmaWxsPSIjMTE1NzQzIi8+CiA8cGF0aCBkPSJNNiAxOSAxOC40IDguOGEyLjUgMi41IDAgMCAxIDMuMiAwTDM0IDE5IiBzdHJva2U9IiNGRkZBRUIiIHN0cm9rZS13aWR0aD0iMi45IiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiLz4KIDxwYXRoIGQ9Ik0zMC42IDYuNnY1LjZNMjcuOCA5LjRoNS42IiBzdHJva2U9IiNGRkMwODAiIHN0cm9rZS13aWR0aD0iMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+CiA8ZyBmaWxsPSIjRkZGQUVCIj48Y2lyY2xlIGN4PSIxNC4zIiBjeT0iMjAuMyIgcj0iMy4xNSIvPjxwYXRoIGQ9Ik04LjQgMzAuNGE1LjkgNS45IDAgMCAxIDExLjggMHYuOEg5LjI1YS44MS44MSAwIDAgMS0uODUtLjhaIi8+PC9nPgogPGcgZmlsbD0iI0ZGQzA4MCI+PGNpcmNsZSBjeD0iMjUuNyIgY3k9IjIwLjMiIHI9IjMuMTUiLz48cGF0aCBkPSJNMTkuOCAzMC40YTUuOSA1LjkgMCAwIDEgMTEuOCAwYzAgLjQ0LS4zNi44LS44LjhoLTExWiIvPjwvZz4KPC9zdmc+Cg==">
 <style>
@@ -1227,6 +1227,10 @@ const rooms=['全部','全屋','客餐厅','厨房','玄关','卧室','卫生间
 // Album edits store stable picture IDs. Keep collections out of the shared
 // room field so older devices can still read edits and pending drafts.
 let filters, pictureOrder
+// Browser history used positions 7 and 8 for the second bedroom and
+// cabinetry before the extra room filters. Keep route IDs independent
+// of the display order so reload and Back retain the selected room.
+const routeRooms=[...rooms,'次卧二','柜体','客厅','餐厅','家政间','次卧一','客卫','主卧','主卫']
 // The stored ID still owns replacement photos. A detail is a separate
 // browsing target, identified by its parent's ID and the view key.
 let plans=false,viewerPlans=false,viewerDetail=''
@@ -1487,7 +1491,7 @@ function revert(){
 // never amounts, user text, photos or pending form fields.
 let restoring=false,actionRoute='',dismissing=false,formChanged=false
 function viewState(overlay=null){
- return {reno:1,tab,active,detail,plans,viewerPlans,room:filters.indexOf(room),y:window.scrollY,
+ return {reno:1,tab,active,detail,plans,viewerPlans,roomId:routeRooms.indexOf(room),y:window.scrollY,
          x:$('.filters')?.scrollLeft||0,overlay}
 }
 function updateView(overlay=null){
@@ -1540,8 +1544,10 @@ function restoreView(route){
  restoring=true
  try{
   if(sheet.open)close()
-  const same=plans===!!route.plans&&tab===route.tab&&detail===route.detail&&active===route.active&&room===filters[route.room]
-  plans=!!route.plans;tab=route.tab;active=route.active;detail=route.detail;room=filters[route.room]||'全部'
+  const selected=route.roomId!=null?routeRooms[route.roomId]:route.room<9?routeRooms[route.room]:filters[route.room]
+  const nextRoom=filters.includes(selected)?selected:'全部'
+  const same=plans===!!route.plans&&tab===route.tab&&detail===route.detail&&active===route.active&&room===nextRoom
+  plans=!!route.plans;tab=route.tab;active=route.active;detail=route.detail;room=nextRoom
   if(!same)render()
   if($('.filters'))$('.filters').scrollLeft=route.x||0
   scrollTo(0,route.y||0)

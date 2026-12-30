@@ -202,6 +202,10 @@ const rooms=['全部','全屋','客餐厅','厨房','玄关','卧室','卫生间
 // Album edits store stable picture IDs. Keep collections out of the shared
 // room field so older devices can still read edits and pending drafts.
 let filters, pictureOrder
+// Browser history used positions 7 and 8 for the second bedroom and
+// cabinetry before the extra room filters. Keep route IDs independent
+// of the display order so reload and Back retain the selected room.
+const routeRooms=[...rooms,'次卧二','柜体','客厅','餐厅','家政间','次卧一','客卫','主卧','主卫']
 // The stored ID still owns replacement photos. A detail is a separate
 // browsing target, identified by its parent's ID and the view key.
 let plans=false,viewerPlans=false,viewerDetail=''
@@ -462,7 +466,7 @@ function revert(){
 // never amounts, user text, photos or pending form fields.
 let restoring=false,actionRoute='',dismissing=false,formChanged=false
 function viewState(overlay=null){
- return {reno:1,tab,active,detail,plans,viewerPlans,room:filters.indexOf(room),y:window.scrollY,
+ return {reno:1,tab,active,detail,plans,viewerPlans,roomId:routeRooms.indexOf(room),y:window.scrollY,
          x:$('.filters')?.scrollLeft||0,overlay}
 }
 function updateView(overlay=null){
@@ -515,8 +519,10 @@ function restoreView(route){
  restoring=true
  try{
   if(sheet.open)close()
-  const same=plans===!!route.plans&&tab===route.tab&&detail===route.detail&&active===route.active&&room===filters[route.room]
-  plans=!!route.plans;tab=route.tab;active=route.active;detail=route.detail;room=filters[route.room]||'全部'
+  const selected=route.roomId!=null?routeRooms[route.roomId]:route.room<9?routeRooms[route.room]:filters[route.room]
+  const nextRoom=filters.includes(selected)?selected:'全部'
+  const same=plans===!!route.plans&&tab===route.tab&&detail===route.detail&&active===route.active&&room===nextRoom
+  plans=!!route.plans;tab=route.tab;active=route.active;detail=route.detail;room=nextRoom
   if(!same)render()
   if($('.filters'))$('.filters').scrollLeft=route.x||0
   scrollTo(0,route.y||0)
