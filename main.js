@@ -358,10 +358,10 @@ function gallery(){
 function relatedLinks(base,p){
  if(!base||p.ref)return ''
  const links=new Map()
- function add(target,label){
+ function add(target,label,guide=false){
   if(!target||!inRoom(target)||keyFor(p)===keyFor(target)||links.has(keyFor(target)))return
   const cross=isPlan(target)!==isPlan(p)
-  const title=cross?'看'+kindName(isPlan(target)):label
+  const title=cross&&!guide?'看'+kindName(isPlan(target)):label
   const route=target.view?routeFor(target):'original:'+target.id
   links.set(keyFor(target),{title,route,cross,label})
  }
@@ -369,6 +369,7 @@ function relatedLinks(base,p){
  for(const d of base.details||[])add(d,d.label)
  const paired=originals.get(base.pair)
  add(paired,base.pairLabel||('看第 '+paired?.folio+' 页'))
+ for(const [id,label] of base.links||[])add(originals.get(id),label,true)
  if(base.pairView)add(paired?.details?.find(d=>d.view===base.pairView),'开门取放')
  const items=[...links.values()]
  return items.map(({title,route,cross,label})=>{
@@ -1227,7 +1228,7 @@ function backup(){
  ${act('print',icon('Printer',21)+'打印预算或另存为 PDF '+icon('ChevronRight',16),'backuprow')}
  ${act('reset',icon('RotateCcw',21)+'一键重置 '+icon('ChevronRight',16),'backuprow')}
  <p class="note">预算备份含省钱选项。图片可在「设计图」中逐张下载。</p>
- <p class="note">页面版本：S9R5-R7</p>`)
+ <p class="note">页面版本：S9R5-R8</p>`)
 }
 async function copyLink(){
  try{await navigator.clipboard.writeText(location.href);close();notify('已复制共享链接，请只发给共同编辑的人')}
