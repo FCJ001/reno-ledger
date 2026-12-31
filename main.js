@@ -104,7 +104,7 @@ function estimateBody(){
   const oldValue=old?esc(old.n)+' '+money(old.amt):'未单列'
   return '<details><summary>'+pair(entry.code+' '+r.n,entry.delta.map(diff))+'</summary><div class="estNote"><p>'+price+'</p>'+prior+'<p>本项估算　'+total.join(' / ')+'</p><p>手账同项　'+oldValue+'</p><p>'+esc(r.t)+'</p></div></details>'
  }
- return '<p class="estScope">'+esc(tones.budgetNote)+' '+esc(q.scope)+'</p><section class="estTotals">'+header+totals+'</section><p class="estMeta">增额含备用金。款式调整沿用原估算，差价待核。</p>'+
+ return '<p class="estScope">'+esc(tones.budgetNote)+' '+esc(tones.quoteContext||'')+' '+esc(q.scope)+'</p><section class="estTotals">'+header+totals+'</section><p class="estMeta">增额含备用金。款式调整沿用原估算，差价待核。</p>'+
  '<div class="estMine"><h3>与我的手账核对</h3>'+pair('含备用金',['我的手账','实用估算'])+pair('全屋合计',[cash(saved.total),cash(estimate.total)])+pair('相关行小计',[cash(sumFor(mine,keys)),cash(sumFor(sample,keys))])+
  pair('原增项',[cash(sumFor(mine,q.keys)),cash(sumFor(sample,q.keys))])+
  '<p>实用估算与手账相关行相差 '+diff(round(compare,2))+'，按项目编号核对，不含备用金。个人改价、另加项目和选项可能影响总额。请勿直接叠加。</p></div>'+
@@ -120,7 +120,7 @@ function summary(s){
  let photo=media(7)
  return `<section class="hero"><div class="cover ${photo.ref?'':'uncropped'}"><img alt="" data-image="${photo.id}"><div class="wash"></div><div class="cap"><div class="quiet">我的硬装预算</div><div class="grand num ${fmt(s.total).length>8?'wide':''}"><span>¥</span>${fmt(s.total)}</div><div class="meta">${project.tags.map(esc).join('<i></i>')}</div></div></div>
  <div class="split"><div><div class="muted">硬装直接费用</div>${money(s.direct)}</div>${act('reserve',`<div class="muted">备用金 ${fmt(data.reserve)}% ${icon('Pencil',13)}</div>${money(s.reserve)}`,'reserve','调整备用金比例')}</div></section>
- ${tab===0?'<p class="basisNote">'+esc(tones.budgetNote)+'</p>'+estimateLink():''}
+ ${tab===0?'<p class="basisNote">'+esc(tones.budgetNote)+' '+esc(tones.quoteContext||'')+'</p>'+estimateLink():''}
  ${act('tab:1',icon('HandCoins',21)+`<span>已选 ${s.active} 项，省下 <strong class="num">${cash(s.saved)}</strong></span><span class="push">省钱清单 ${icon('ChevronRight',15)}</span>`,'savingline')}`
 }
 function mark(g){return `<span class="mark" style="--h:${g.color}">${icon(g.icon,19)}</span>`}
@@ -289,13 +289,15 @@ function showPalette(key){
  dialog(title+'<div class="dialogbody">'+intro+context+(finish?'<p class="sampleNotice">'+esc(finish)+'</p>':'')+'<ul class="colorSet">'+chips+'</ul>'+ratios+'<p class="blend">'+esc(t.blend)+'</p>'+zones+'</div><div class="colorFoot">'+refs+'</div>','tones'+(key?':'+key:''))
  $('.tones .dialogbody').scrollTop=cardScroll
 }
+// Picture and colour-sheet folios refer to the same book, also in the offline preview.
+const folioText=p=>esc(tones?.folioTitle||'全屋图册')+' '+esc(p.folio)+' 页'
 function showBoard(i){
  const p=tones.boards[i]
  if(!p)return
  const scroller=$('.tones .dialogbody')
  if(scroller)cardScroll=scroller.scrollTop
  zoom=1;boardIndex=i
- const tools=ib('close','ChevronLeft','返回全屋配色','',21)+'<div><b>'+esc(p.name)+'</b><small class="photoStatus" role="status" hidden></small><span>全屋图册 '+esc(p.folio)+' 页</span></div>'+ib('download','Download','下载此页高清图','',20)
+ const tools=ib('close','ChevronLeft','返回全屋配色','',21)+'<div><b>'+esc(p.name)+'</b><small class="photoStatus" role="status" hidden></small><span>'+folioText(p)+'</span></div>'+ib('download','Download','下载此页高清图','',20)
  const canvas='<div class="stage" id="stage"><div class="canvas"><img data-image="0" data-board="'+i+'" alt="'+esc(p.name)+'"></div></div>'
  const other=tones.boards[1-i]
  dialog('<div class="viewerhead">'+tools+'</div>'+canvas+'<div class="pictip"><p>'+esc(p.note)+'</p></div><div class="photoactions">'+act('zoom',icon('ZoomIn',19)+'放大','zbtn')+act('board:'+(1-i),'查看 '+esc(other.view)+icon('ChevronRight',15),'sheetSwitch')+'</div>','viewer board')
@@ -331,6 +333,24 @@ function searchPictures(value){
 root.addEventListener('input',e=>{
  if(e.target.id==='pictureSearch')searchPictures(e.target.value)
 })
+function galleryDownloads(){
+ if(typeof project==='undefined'||!project?.book)return ''
+ const {book,bookLite}=project
+ // Older catalogues offered the same pages at two resolutions. Only change
+ // the labels and order when both distinct editions are present.
+ const separate=book.role==='dimensions'&&bookLite?.role==='effects'
+ function link(key,b,title,description){
+  if(!b)return ''
+  const size=description&&b.bytes?(b.bytes/1e6).toFixed(1):b.size
+  const info=b.pages+' 页 · '+(description?description+' · PDF ':'')+size+' MB'
+  return act(key,icon('Download',18)+'<span>'+esc(title)+'<small>'+esc(info)+'</small></span>',
+   'booklink'+(key==='bookLite'?' lite':''),'下载'+title+(description?'，'+info:''))
+ }
+ const buttons=separate
+  ?link('bookLite',bookLite,'全屋效果图册·大图浏览版','一页一图')+link('book',book,'全屋尺寸图册','平面、柜体及做法详图')
+  :link('book',book,'全屋 PDF')+link('bookLite',bookLite,'手机轻量版 PDF')
+ return '<div class="booklinks'+(separate?' editions':'')+'">'+buttons+'</div>'
+}
 function gallery(){
  const options=roomPictures().filter(matchesPicture),pics=roster(plans,options)
  const visible=[...rooms.slice(0,4),...filters.slice(rooms.length),...rooms.slice(4)]
@@ -339,12 +359,8 @@ function gallery(){
   const count=plan===plans?pics.length:options.length-pics.length
   return '<button type="button" data-do="kind:'+Number(plan)+'" aria-pressed="'+(plan===plans)+'">'+icon(plan?'PencilRuler':'Images',18)+kindName(plan)+'<small>'+count+'</small></button>'
  }).join('')
- const book=typeof project!=='undefined'&&project?.book
- const lite=typeof project!=='undefined'&&project?.bookLite
- const bookBtn=(key,b,label)=>b?act(key,icon('Download',18)+'<span>'+label+'<small>'+b.pages+' 页 · '+b.size+' MB</small></span>','booklink'+(key==='bookLite'?' lite':''),'下载'+label):''
- const download=book?'<div class="booklinks">'+bookBtn('book',book,'全屋 PDF')+bookBtn('bookLite',lite,'手机轻量版 PDF')+'</div>':''
  return `<section class="gallery"><div class="sectop"><h1>设计图</h1>${act('upload',icon('Plus',18)+'上传图片','primary upload')}</div>
- <div class="galleryTools">${paletteLink()}${download}</div>
+ <div class="galleryTools">${paletteLink()}${galleryDownloads()}</div>
  ${tones?.basis?'<details class="basis"><summary>'+esc(tones.basis[0])+'</summary>'+tones.basis.slice(1).map(([k,v])=>'<p><b>'+esc(k)+'</b>'+esc(v)+'</p>').join('')+'</details>':''}
  <div class="kinds" role="group" aria-label="图纸类型">${kinds}</div>
  <div class="filters" role="group" aria-label="所属空间">${tabs}</div>
@@ -400,7 +416,7 @@ function openPic(n,showBase=false,detailView=''){
  const pageLink=!p.ref&&p.pageAsset?act('downloadPage','下载图文页','pairlink'):''
 
  const caption=p.ref?(base?'当前为共享替换图':''):p.note
- const label=p.ref?(base?'已替换':'新增图片'):p.appOnly?'手账专属':p.folio?'全屋图册 '+esc(p.folio)+' 页':'图 '+lab(n)
+ const label=p.ref?(base?'已替换':'新增图片'):p.appOnly?'手账专属':p.folio?folioText(p):'图 '+lab(n)
  const compare=replaced&&!extra?act(preview?'view:'+n:'original:'+n,preview?'返回替换图':'查看方案原图','pairlink'):''
  const estimate=!p.ref&&typeof project!=='undefined'&&project?.quote?.id===n?act('estimate','核预算','pairlink'):''
  // Keep page navigation off diagrams with labels along their edges.
@@ -411,7 +427,7 @@ function openPic(n,showBase=false,detailView=''){
   !p.ref&&[46,47,62].includes(n)?'<small class="trialNote">同户型试排，尺寸待现场复核</small>':''
  const note=caption||compare||pageLink||detailLink||steps?`<div class="pictip"><p>${measurement}<span>${esc(caption||'当前为方案原图')}</span></p>${prevStep}${detailLink}${pageLink}${compare}${estimate}${nextStep}</div>`:''
  const revertButton=p.ref?act('revert',base?icon('Undo2',17)+'恢复原图':icon('Trash2',17)+'移除','rvbtn'):''
- dialog(`<div class="viewerhead">${ib('close','X','关闭预览','',22)}<div><b>${esc(p.name)}</b><small class="photoStatus" role="status" hidden></small><span>${kindName(viewerPlans)} · ${label} · ${esc(p.collection||base?.collection||p.room)}${p.subpages?'<br>分册 '+esc(p.subpages)+'（'+esc(p.subedition)+(p.subedition===p.edition?'':' 原册')+'）':''}</span></div>${ib('download','Download','下载这张图','',20)}</div>
+ dialog(`<div class="viewerhead">${ib('close','X','关闭预览','',22)}<div><b>${esc(p.name)}</b><small class="photoStatus" role="status" hidden></small><span>${kindName(viewerPlans)} · ${label} · ${esc(p.collection||base?.collection||p.room)}${p.subpages?'<br>分册 '+esc(p.subpages)+' · '+esc(p.subedition):''}</span></div>${ib('download','Download','下载这张图','',20)}</div>
  <div class="stage" id="stage"><div class="canvas"><img alt="${esc(p.name)}" data-image="${p.id}" ${extra?'data-detail="'+esc(extra.view)+'"':preview?'data-original':''}></div></div>
  ${!steps&&arr.length>1?ib('prev','ChevronLeft','上一张','pg prev',23)+ib('next','ChevronRight','下一张','pg next',23):''}
  ${note}
@@ -570,11 +586,12 @@ function select(g){
 let downloadingBook=false
 async function downloadBook(el,which='book'){
  const book=project?.[which]
- if(downloadingBook||!book)return
+ if(!book)return
+ if(downloadingBook)return notify('图册正在下载，请稍后再试。')
  downloadingBook=true
- const label=el.innerHTML
+ const status=el.querySelector('small'), label=status.textContent
  el.disabled=true
- el.textContent='正在加载图册…'
+ status.textContent='正在加载图册…'
  try{
   // PDF and gallery share lossless streams. Use only the authenticated
   // static originals, even when this household has replaced a picture.
@@ -595,7 +612,7 @@ async function downloadBook(el,which='book'){
       if(pass||ac.signal.aborted||navigator.onLine===false)throw e
      }
     }
-    el.textContent='加载图册 '+(++completed)+' / '+total
+    status.textContent='加载图册 '+(++completed)+' / '+total
    }
   }
   try{await Promise.all(Array.from({length:Math.min(3,total)},loadParts))}
@@ -613,7 +630,7 @@ async function downloadBook(el,which='book'){
   const url=URL.createObjectURL(pdf)
   try{saveURL(url,name)}finally{setTimeout(()=>URL.revokeObjectURL(url),60000)}
  }catch{notify('图册加载失败，请检查网络后重试。',true)}
- finally{downloadingBook=false;el.disabled=false;el.innerHTML=label}
+ finally{downloadingBook=false;el.disabled=false;status.textContent=label}
 }
 function saveURL(url,name){
  let a=document.createElement('a');a.href=url;a.download=name;a.rel='noopener';document.body.append(a);a.click();a.remove()
@@ -1228,7 +1245,7 @@ function backup(){
  ${act('print',icon('Printer',21)+'打印预算或另存为 PDF '+icon('ChevronRight',16),'backuprow')}
  ${act('reset',icon('RotateCcw',21)+'一键重置 '+icon('ChevronRight',16),'backuprow')}
  <p class="note">预算备份含省钱选项。图片可在「设计图」中逐张下载。</p>
- <p class="note">页面版本：S9R5-R9</p>`)
+ <p class="note">页面版本：S9R5-R10</p>`)
 }
 async function copyLink(){
  try{await navigator.clipboard.writeText(location.href);close();notify('已复制共享链接，请只发给共同编辑的人')}
